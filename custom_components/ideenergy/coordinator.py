@@ -20,7 +20,7 @@ from __future__ import annotations
 import contextlib
 import enum
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from logging import getLogger
 
 import ideenergy
@@ -28,7 +28,7 @@ from homeassistant.core import HomeAssistant, dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant_historical_sensor import HistoricalState
 
-from .const import LOCAL_TZ, UPDATE_INTERVAL
+from .const import UPDATE_INTERVAL
 from .store import IDeEnergyConfigEntryState
 
 LOGGER = getLogger(__name__)
@@ -237,8 +237,8 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         def historical_power_demand_as_historical_state(
             dai: ideenergy.DemandAtInstant,
         ) -> HistoricalState | None:
-            dt = dai.dt.replace(tzinfo=LOCAL_TZ)
-            # last_reset = dai.start.replace(tzinfo=LOCAL_TZ)
+            # ideenergy >= 3.0 returns timezone-aware datetimes (Europe/Madrid)
+            dt = dai.dt
 
             try:
                 return HistoricalState(
@@ -282,7 +282,8 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         ):
             return None
 
-        end = datetime.today()
+        # ideenergy >= 3.0 requires timezone-aware datetimes
+        end = dt_util.now()
         start = end - HISTORICAL_PERIOD_LENGHT
 
         async with self._track_state_timestamps(
@@ -294,8 +295,9 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         def as_historical_state(
             pv: ideenergy.PeriodValue,
         ) -> HistoricalState | None:
-            dt = pv.end.replace(tzinfo=LOCAL_TZ)
-            last_reset = pv.start.replace(tzinfo=LOCAL_TZ)
+            # ideenergy >= 3.0 returns timezone-aware datetimes (Europe/Madrid)
+            dt = pv.end
+            last_reset = pv.start
 
             try:
                 return HistoricalState(
@@ -383,16 +385,3 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
             )
 
         return is_too_recent
-
-
-# def period_item_with_tz_info(item):
-#     item.start = item.start.replace(tzinfo=LOCAL_TZ)
-#     item.end = item.end.replace(tzinfo=LOCAL_TZ)
-#
-#     return item
-
-
-# def dated_item_with_tz_info(item):
-#     item.dt = item.dt.replace(tzinfo=LOCAL_TZ)
-#
-#     return item
