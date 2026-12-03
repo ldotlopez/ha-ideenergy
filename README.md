@@ -43,6 +43,8 @@ You must have an i-DE username and access to the Clients' website. You may regis
 
 It also necessary to have an "Advanced User" profile. Should you not have one already, you need to fill the request for from your [Profile Area](https://www.i-de.es/consumidores/web/home/personal-area/userData).
 
+Home Assistant 2026.3.0 or later is required. Releases use calendar versions like Home Assistant (e.g. `2026.12.0`), replacing the previous `3.0.0aN` alphas.
+
 
 ## Installation
 

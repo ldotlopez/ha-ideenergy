@@ -42,6 +42,8 @@ Puedes registrarte en el siguiente link: [Área Clientes | I-DE - Grupo Iberdrol
 
 Además es necesario disponer del perfil de "Usuario avanzado". Si no se dispone de él hay que rellenar un formulario del [Perfil de cliente](https://www.i-de.es/consumidores/web/home/personal-area/userData).
 
+Se necesita Home Assistant 2026.3.0 o posterior. Las versiones siguen el calendario, como Home Assistant (p. ej. `2026.12.0`), en lugar de las anteriores alfas `3.0.0aN`.
+
 ### Usando [HACS](https://hacs.xyz/) (recomendado)
 
 1. Copia la dirección de este repositorio: [https://github.com/ldotlopez/ha-ideenergy](https://github.com/ldotlopez/ha-ideenergy/)
