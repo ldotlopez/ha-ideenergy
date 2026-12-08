@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
+import aiohttp
 import ideenergy
 import pytest
 from freezegun.api import FrozenDateTimeFactory
@@ -384,3 +385,27 @@ async def test_only_meter_failures_are_expected(
     [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
     assert record.levelno == level
     assert bool(record.exc_info) is (level == logging.ERROR)
+
+
+@pytest.mark.parametrize(
+    "error", [TimeoutError(), aiohttp.ClientConnectionError(), ValueError("bad json")]
+)
+async def test_unexpected_error_does_not_discard_other_datasets(
+    hass: HomeAssistant,
+    client: MagicMock,
+    state: SimpleNamespace,
+    error: Exception,
+) -> None:
+    """Historical data is already marked as fetched when the meter reading fails."""
+    client.get_measure.side_effect = error
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    result = await coordinator._async_update_data()
+
+    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
+    assert state.data["direct_reading_failures"] == 1
+    client.login.assert_not_awaited()
