@@ -154,8 +154,15 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
 
         updated_data = {}
 
-        await self._client.renew_session()
-        LOGGER.info(f"[{self._client}] session renewed")
+        # A failure here must not stop the datasets: requesting them logs in again
+        try:
+            await self._client.renew_session()
+        except Exception as e:
+            LOGGER.warning(
+                f"[{self._client}] unable to renew session: {type(e).__name__}: {e}"
+            )
+        else:
+            LOGGER.info(f"[{self._client}] session renewed")
 
         for ds, controller in self._dataset_controllers.items():
             if self.dataset_counter[ds.name] > 0:
@@ -170,7 +177,11 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
                         LOGGER.warning(f"{message}: {type(e).__name__}: {e}")
                     else:
                         LOGGER.exception(message)
-                    if isinstance(e, ideenergy.RequestFailedError):
+                    # Not logged in means the login itself failed: don't insist
+                    if (
+                        isinstance(e, ideenergy.RequestFailedError)
+                        and self._client.is_logged
+                    ):
                         await self._async_new_session()
                     continue
                 if updated_data[ds] is None:

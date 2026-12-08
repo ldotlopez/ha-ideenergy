@@ -409,3 +409,37 @@ async def test_unexpected_error_does_not_discard_other_datasets(
     assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
     assert state.data["direct_reading_failures"] == 1
     client.login.assert_not_awaited()
+
+
+async def test_rejected_login_is_not_repeated(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    """The error comes from the login the library makes before the request."""
+    client.is_logged = False
+    client.get_historical_consumption.side_effect = ideenergy.RequestFailedError(
+        MagicMock(status=403)
+    )
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    await coordinator._async_update_data()
+
+    client.login.assert_not_awaited()
+
+
+async def test_failed_keepalive_does_not_abort_the_cycle(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.renew_session.side_effect = ideenergy.RequestFailedError(
+        MagicMock(status=503)
+    )
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    result = await coordinator._async_update_data()
+
+    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3

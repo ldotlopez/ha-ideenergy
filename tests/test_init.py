@@ -30,7 +30,7 @@ async def setup_entry(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     await hass.async_block_till_done()
 
 
-async def test_failed_first_refresh_is_retried(
+async def test_failed_keepalive_does_not_prevent_setup(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
@@ -40,7 +40,7 @@ async def test_failed_first_refresh_is_retried(
 
     await setup_entry(hass, config_entry)
 
-    assert config_entry.state is ConfigEntryState.SETUP_RETRY
+    assert config_entry.state is ConfigEntryState.LOADED
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
