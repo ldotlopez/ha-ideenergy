@@ -33,6 +33,10 @@ from .store import IDeEnergyConfigEntryState
 
 LOGGER = getLogger(__name__)
 
+# Keys of the DIRECT_READING dataset
+MEASURE_ACCUMULATED_KEY = "measure_accumulated"
+MEASURE_INSTANT_KEY = "measure_instant"
+
 
 ##
 # IDeEnergyCoordinatorDataSet: types of data that can be registered in the
@@ -292,8 +296,6 @@ class _DirectReadingDatasetController(_DatasetController):
     LAST_ATTEMPT_STATE_KEY = "direct_reading_last_attempt"
     LAST_SUCCESS_MAX_AGE = timedelta(hours=6)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
-    MEASURE_ACCUMULATED_KEY = "measure_accumulated"
-    MEASURE_INSTANT_KEY = "measure_instant"
 
     def __init__(
         self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
@@ -307,8 +309,8 @@ class _DirectReadingDatasetController(_DatasetController):
         data = await self._client.get_measure()
 
         return {
-            self.MEASURE_ACCUMULATED_KEY: data.accumulate,
-            self.MEASURE_INSTANT_KEY: data.instant,
+            MEASURE_ACCUMULATED_KEY: data.accumulate,
+            MEASURE_INSTANT_KEY: data.instant,
         }
 
 
