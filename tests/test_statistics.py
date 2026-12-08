@@ -136,3 +136,24 @@ async def test_daylight_saving_changes_keep_one_row_per_hour(
     ]
     assert rows[-1][2] == 4.0
     await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_sum_is_based_on_the_statistic_given_by_the_caller(
+    integration: MockConfigEntry, hass: HomeAssistant
+) -> None:
+    """The caller already dropped the periods covered by ``latest``.
+
+    Reading it again would count them twice if another write finished meanwhile.
+    """
+    await async_wait_recording_done(hass)
+    sensor = hass.data["entity_components"]["sensor"].get_entity(
+        f"sensor.{CUPS.lower()}_historical_consumption"
+    )
+    hist_states = [
+        HistoricalState(state=period.value / 1000, timestamp=period.end.timestamp())
+        for period in hourly_periods(1000, 2000, 3000)
+    ]
+
+    result = await sensor.async_calculate_statistic_data(hist_states, latest=None)
+
+    assert [row["sum"] for row in result] == [1.0, 3.0, 6.0]
