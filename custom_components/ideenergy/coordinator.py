@@ -33,6 +33,10 @@ from .store import IDeEnergyConfigEntryState
 
 LOGGER = getLogger(__name__)
 
+# Consecutive failed fetches of a dataset before backing off for as long as after
+# a success. i-DE may block accounts that insist.
+MAX_ATTEMPTS = 3
+
 # Keys of the DIRECT_READING dataset
 MEASURE_ACCUMULATED_KEY = "measure_accumulated"
 MEASURE_INSTANT_KEY = "measure_instant"
@@ -190,6 +194,7 @@ class _DatasetController:
     DATASET: IDeEnergyCoordinatorDataSet
     LAST_SUCCESS_STATE_KEY: str
     LAST_ATTEMPT_STATE_KEY: str
+    FAILURES_STATE_KEY: str
     LAST_SUCCESS_MAX_AGE: timedelta
     LAST_ATTEMPT_MAX_AGE: timedelta
 
@@ -212,7 +217,11 @@ class _DatasetController:
 
         if self._state_is_too_recent_with_debug(
             key=self.LAST_ATTEMPT_STATE_KEY,
-            max_age=self.LAST_ATTEMPT_MAX_AGE,
+            max_age=(
+                self.LAST_SUCCESS_MAX_AGE
+                if self._failures >= MAX_ATTEMPTS
+                else self.LAST_ATTEMPT_MAX_AGE
+            ),
             label=f"{self.DATASET.name} attempt check",
         ):
             return None
@@ -237,15 +246,32 @@ class _DatasetController:
         self._config_entry_state.data[key] = ts
         await self._config_entry_state.async_save()
 
+    @property
+    def _failures(self) -> int:
+        """Failed attempts in the current round."""
+        try:
+            return int(self._config_entry_state.data[self.FAILURES_STATE_KEY])
+        except TypeError, ValueError, KeyError:
+            return 0
+
     @contextlib.asynccontextmanager
     async def _track_state_timestamps(self, *, success_key: str, attempt_key: str):
         """Context manager to track state timestamps on success/failure."""
         try:
             yield
         except Exception:
+            # Failing again after the cooldown starts a new round
+            failures = self._failures % MAX_ATTEMPTS + 1
+            self._config_entry_state.data[self.FAILURES_STATE_KEY] = failures
+            if failures == MAX_ATTEMPTS:
+                LOGGER.warning(
+                    f"[{self._client}] {self.DATASET.name}: {failures} failed "
+                    + f"attempts, next one in {self.LAST_SUCCESS_MAX_AGE}"
+                )
             await self._async_save_state_timestamp(attempt_key)
             raise
         else:
+            self._config_entry_state.data[self.FAILURES_STATE_KEY] = 0
             await self._async_save_state_timestamp(success_key)
 
     def _state_is_too_recent_with_debug(
@@ -294,6 +320,7 @@ class _DirectReadingDatasetController(_DatasetController):
     DATASET = IDeEnergyCoordinatorDataSet.DIRECT_READING
     LAST_SUCCESS_STATE_KEY = "direct_reading_last_success"
     LAST_ATTEMPT_STATE_KEY = "direct_reading_last_attempt"
+    FAILURES_STATE_KEY = "direct_reading_failures"
     LAST_SUCCESS_MAX_AGE = timedelta(hours=6)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 
@@ -359,6 +386,7 @@ class _HistoricalConsumptionDatasetController(_HistoricalDatasetController):
     DATASET = IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION
     LAST_SUCCESS_STATE_KEY = "historical_consumption_last_success"
     LAST_ATTEMPT_STATE_KEY = "historical_consumption_last_attempt"
+    FAILURES_STATE_KEY = "historical_consumption_failures"
     LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 
@@ -370,6 +398,7 @@ class _HistoricalGenerationDatasetController(_HistoricalDatasetController):
     DATASET = IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION
     LAST_SUCCESS_STATE_KEY = "historical_generation_last_success"
     LAST_ATTEMPT_STATE_KEY = "historical_generation_last_attempt"
+    FAILURES_STATE_KEY = "historical_generation_failures"
     LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 
@@ -381,6 +410,7 @@ class _PowerDemandPeaksDatasetController(_DatasetController):
     DATASET = IDeEnergyCoordinatorDataSet.POWER_DEMAND_PEAKS
     LAST_SUCCESS_STATE_KEY = "power_demand_peaks_last_success"
     LAST_ATTEMPT_STATE_KEY = "power_demand_peaks_last_attempt"
+    FAILURES_STATE_KEY = "power_demand_peaks_failures"
     LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 

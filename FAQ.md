@@ -16,7 +16,7 @@ A. It reads the service point directly. The i-DE API is unreliable and can fail 
 
 ## Q. Why is Accumulated Consumption updated only every few hours?
 
-A. The direct-reading path is throttled by the coordinator. After a successful read, it is not refreshed again for about 6 hours. If a read fails, the integration backs off for 5 minutes before trying again. This keeps the direct-reading API from being polled too aggressively.
+A. The direct-reading path is throttled by the coordinator. After a successful read, it is not refreshed again for about 6 hours. If a read fails, it is retried 5 minutes later, up to 3 attempts in a row. If all of them fail, the integration waits 6 hours before trying again. This keeps the direct-reading API from being polled too aggressively. Historical data follows the same rule, with a 12 hour wait.
 
 Instant power demand is not exposed as a sensor yet. The internal data source is already wired for it, and it may be exposed through a service in a future release.
 

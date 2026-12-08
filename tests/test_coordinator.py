@@ -1,5 +1,6 @@
 """Tests for refresh throttling, data conversion and dataset handling."""
 
+import contextlib
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -257,3 +258,99 @@ async def test_failed_new_login_is_not_fatal(
     result = await coordinator._async_update_data()
 
     assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
+
+
+async def fetch_after(
+    freezer: FrozenDateTimeFactory, controller: _DirectReadingDatasetController, **delta
+) -> bool:
+    """Advance the clock and tell whether the API was called."""
+    freezer.tick(timedelta(**delta))
+    calls = controller._client.get_measure.await_count
+    with contextlib.suppress(ideenergy.ClientError):
+        await controller.get_data()
+
+    return controller._client.get_measure.await_count > calls
+
+
+async def test_retries_stop_after_three_consecutive_failures(
+    freezer: FrozenDateTimeFactory, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_measure.side_effect = ideenergy.ClientError
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    assert await fetch_after(freezer, controller, seconds=0)
+    assert await fetch_after(freezer, controller, minutes=6)
+    assert await fetch_after(freezer, controller, minutes=6)
+
+    # Cooldown: as long as after a success
+    assert not await fetch_after(freezer, controller, minutes=6)
+    assert not await fetch_after(freezer, controller, hours=5)
+
+    # A new round of three attempts
+    assert await fetch_after(freezer, controller, hours=1)
+    assert await fetch_after(freezer, controller, minutes=6)
+    assert await fetch_after(freezer, controller, minutes=6)
+    assert not await fetch_after(freezer, controller, minutes=6)
+
+
+async def test_cooldown_depends_on_the_dataset(
+    freezer: FrozenDateTimeFactory, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_historical_consumption.side_effect = ideenergy.ClientError
+    controller = _HistoricalConsumptionDatasetController(
+        client=client, config_entry_state=state
+    )
+    for _ in range(3):
+        with pytest.raises(ideenergy.ClientError):
+            await controller.get_data()
+        freezer.tick(timedelta(minutes=6))
+
+    freezer.tick(timedelta(hours=11))
+    assert await controller.get_data() is None
+
+    freezer.tick(timedelta(hours=1))
+    with pytest.raises(ideenergy.ClientError):
+        await controller.get_data()
+
+
+async def test_failure_count_survives_a_restart(
+    freezer: FrozenDateTimeFactory, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_measure.side_effect = ideenergy.ClientError
+
+    for delay in (0, 6, 6):
+        # A new controller each time, only the stored state is kept
+        controller = _DirectReadingDatasetController(
+            client=client, config_entry_state=state
+        )
+        assert await fetch_after(freezer, controller, minutes=delay)
+
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+    assert not await fetch_after(freezer, controller, minutes=6)
+
+
+async def test_success_resets_the_failure_count(
+    freezer: FrozenDateTimeFactory, client: MagicMock, state: SimpleNamespace
+) -> None:
+    measure = client.get_measure.return_value
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    client.get_measure.side_effect = ideenergy.ClientError
+    assert await fetch_after(freezer, controller, seconds=0)
+    assert await fetch_after(freezer, controller, minutes=6)
+
+    client.get_measure.side_effect = None
+    client.get_measure.return_value = measure
+    assert await fetch_after(freezer, controller, minutes=6)
+
+    client.get_measure.side_effect = ideenergy.ClientError
+    assert await fetch_after(freezer, controller, hours=7)
+    assert await fetch_after(freezer, controller, minutes=6)
+    assert await fetch_after(freezer, controller, minutes=6)
+    assert not await fetch_after(freezer, controller, minutes=6)
