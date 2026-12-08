@@ -1,0 +1,17 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Placeholder (runs no tests)
+        run: echo "::warning::Placeholder job, no tests are run. See the open issue about adding real CI."
