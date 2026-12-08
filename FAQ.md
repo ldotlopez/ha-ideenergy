@@ -30,6 +30,8 @@ A. No. These are statistics-backed helper entities, not live meter sensors. They
 
 Historical data is delayed, usually by about 24 to 48 hours.
 
+Hours with 0 kWh at the end of the received data are not imported until a later hour has a non-zero value, because i-DE might not have published them yet and an imported hour is never rewritten.
+
 ## Q. Home Assistant asks me to authenticate again. Why?
 
 i-DE rejected your credentials 3 times, or asked for two-factor authentication. The integration stops making requests until you authenticate again, to avoid getting your account blocked. Two-factor authentication is not supported yet: renew your access code on the i-DE website first.

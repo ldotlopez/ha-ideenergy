@@ -144,12 +144,16 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
         #
 
         n_original_hist_states = len(hist_states)
-        hist_states = [x for x in hist_states if x.state not in (0, None)]
+        hist_states = [x for x in hist_states if x.state is not None]
         if len(hist_states) != n_original_hist_states:
             LOGGER.warning(
-                f"{self.entity_id}: "
-                + "found some weird values in historical statistics"
+                f"{self.entity_id}: " + "discarded historical states without value"
             )
+
+        # An imported hour is never rewritten and i-DE might send 0 for hours not
+        # published yet: hold back trailing zeros until a later non-zero value
+        while hist_states and hist_states[-1].state == 0:
+            hist_states = hist_states[:-1]
 
         #
         # Group historical states by hour block

@@ -85,21 +85,91 @@ async def test_new_data_continues_the_sum_without_double_counting(
     ]
 
 
-async def test_zero_values_are_skipped(
+@pytest.mark.parametrize(
+    ("values_wh", "expected"),
+    [
+        pytest.param(
+            (1000, 0, 3000), [(1.0, 1.0), (0.0, 1.0), (3.0, 4.0)], id="middle"
+        ),
+        pytest.param((0, 2000), [(0.0, 0.0), (2.0, 2.0)], id="start"),
+        pytest.param((1000, 0, 0), [(1.0, 1.0)], id="trailing"),
+        pytest.param((0, 0, 0), [], id="all-zero"),
+    ],
+)
+async def test_zero_hours_are_imported_unless_trailing(
     recorder_mock: Recorder,
     hass: HomeAssistant,
     config_entry: MockConfigEntry,
     client: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    values_wh: tuple[int, ...],
+    expected: list[tuple[float, float]],
 ) -> None:
-    client.get_historical_consumption.return_value.periods = hourly_periods(
-        1000, 0, 3000
-    )
+    client.get_historical_consumption.return_value.periods = hourly_periods(*values_wh)
 
     await setup_entry(hass, config_entry)
 
     rows = await read_statistics(hass)
-    assert [(state, total) for _, state, total in rows] == [(1.0, 1.0), (3.0, 4.0)]
+    assert [(state, total) for _, state, total in rows] == expected
+    assert "discarded historical states" not in caplog.text
+    assert not [x for x in caplog.records if x.levelname == "ERROR"]
     await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+@pytest.mark.parametrize(
+    ("values_wh", "expected"),
+    [
+        pytest.param((1000, 2000), [(1.0, 1.0), (2.0, 3.0)], id="real-value"),
+        pytest.param(
+            (1000, 0, 3000), [(1.0, 1.0), (0.0, 1.0), (3.0, 4.0)], id="confirmed-zero"
+        ),
+    ],
+)
+async def test_held_back_zero_hour_is_imported_by_a_later_fetch(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    client: MagicMock,
+    values_wh: tuple[int, ...],
+    expected: list[tuple[float, float]],
+) -> None:
+    client.get_historical_consumption.return_value.periods = hourly_periods(1000, 0)
+    await setup_entry(hass, config_entry)
+    await async_wait_recording_done(hass)
+
+    coordinator = config_entry.runtime_data.coordinator
+    hist_states = [
+        HistoricalState(state=period.value / 1000, timestamp=period.end.timestamp())
+        for period in hourly_periods(*values_wh)
+    ]
+    coordinator.async_set_updated_data(
+        coordinator.data | {DataSet.HISTORICAL_CONSUMPTION: hist_states}
+    )
+    await hass.async_block_till_done()
+
+    rows = await read_statistics(hass)
+    assert [(state, total) for _, state, total in rows] == expected
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_states_without_value_are_discarded_with_a_warning(
+    integration: MockConfigEntry,
+    hass: HomeAssistant,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    await async_wait_recording_done(hass)
+    sensor = hass.data["entity_components"]["sensor"].get_entity(
+        f"sensor.{CUPS.lower()}_historical_consumption"
+    )
+    hist_states = [
+        HistoricalState(state=state, timestamp=period.end.timestamp())
+        for state, period in zip((1.0, None, 3.0), hourly_periods(0, 0, 0), strict=True)
+    ]
+
+    result = await sensor.async_calculate_statistic_data(hist_states, latest=None)
+
+    assert [(row["state"], row["sum"]) for row in result] == [(1.0, 1.0), (3.0, 4.0)]
+    assert "discarded historical states without value" in caplog.text
 
 
 @pytest.mark.parametrize(
