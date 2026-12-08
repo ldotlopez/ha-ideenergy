@@ -13,5 +13,14 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     steps:
-      - name: Placeholder (runs no tests)
-        run: echo "::warning::Placeholder job, no tests are run. See the open issue about adding real CI."
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests
+        run: uv run pytest

@@ -14,7 +14,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
 ]
-requires-python = ">=3.14"
+requires-python = ">=3.14.2"
 
 [tool.black]
 target-version = ['py314']
@@ -28,10 +28,22 @@ files = ["custom_components/ideenergy"]
 [tool.pyupgrade]
 addopts = "--py314-plus"
 
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+# Let Home Assistant install its httpx alias before respx is imported
+addopts = "-p no:respx"
+pythonpath = ["."]
+testpaths = ["tests"]
+
 [dependency-groups]
 dev = [
-    "homeassistant>=2026.2.3",
+    "homeassistant-historical-sensor==3.0.0a4",
+    "homeassistant>=2026.12.1",
+    "ideenergy==3.0.0a1",
     "ipdb>=0.13.13",
     "ipython>=9.12.0",
     "pre-commit>=4.5.1",
+    "pytest-homeassistant==2026.12.1",
+    "pytest>=9.0.3",
 ]

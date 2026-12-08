@@ -1,0 +1,259 @@
+"""Tests for refresh throttling, data conversion and dataset handling."""
+
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import ideenergy
+import pytest
+from freezegun.api import FrozenDateTimeFactory
+from homeassistant.core import HomeAssistant
+from homeassistant.util import dt as dt_util
+
+from custom_components.ideenergy.const import LOCAL_TZ
+from custom_components.ideenergy.coordinator import (
+    IDeEnergyCoordinatorDataSet as DataSet,
+)
+from custom_components.ideenergy.coordinator import (
+    IDeEnergyDataCoordinator,
+    _DirectReadingDatasetController,
+    _HistoricalConsumptionDatasetController,
+    _PowerDemandPeaksDatasetController,
+)
+
+from .conftest import hourly_periods
+
+NOW = 1_780_000_000.0
+
+
+@pytest.fixture
+def state() -> SimpleNamespace:
+    """In memory replacement of IDeEnergyConfigEntryState."""
+    return SimpleNamespace(data={}, async_save=AsyncMock())
+
+
+@pytest.mark.parametrize(
+    ("stored", "too_recent"),
+    [
+        pytest.param({}, False, id="missing"),
+        pytest.param({"key": "garbage"}, False, id="invalid"),
+        pytest.param({"key": NOW - 3600}, False, id="old"),
+        pytest.param({"key": NOW - 120}, True, id="recent"),
+        pytest.param({"key": NOW - 300}, True, id="boundary"),
+        pytest.param({"key": NOW + 60}, False, id="clock-skew"),
+    ],
+)
+def test_state_is_too_recent(
+    freezer: FrozenDateTimeFactory,
+    client: MagicMock,
+    state: SimpleNamespace,
+    stored: dict,
+    too_recent: bool,
+) -> None:
+    freezer.move_to(dt_util.utc_from_timestamp(NOW))
+    state.data = stored
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    result = controller._state_is_too_recent_with_debug(
+        key="key", max_age=timedelta(minutes=5), label="test"
+    )
+
+    assert result is too_recent
+
+
+async def test_success_throttles_until_max_age(
+    freezer: FrozenDateTimeFactory, client: MagicMock, state: SimpleNamespace
+) -> None:
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    assert await controller.get_data() == {
+        "measure_accumulated": 1234,
+        "measure_instant": 250.0,
+    }
+    assert "direct_reading_last_success" in state.data
+    state.async_save.assert_awaited()
+
+    freezer.tick(timedelta(hours=5))
+    assert await controller.get_data() is None
+
+    freezer.tick(timedelta(hours=2))
+    assert await controller.get_data() is not None
+    assert client.get_measure.await_count == 2
+
+
+async def test_failure_is_retried_after_attempt_max_age(
+    freezer: FrozenDateTimeFactory, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_measure.side_effect = ideenergy.ClientError
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    with pytest.raises(ideenergy.ClientError):
+        await controller.get_data()
+
+    assert "direct_reading_last_attempt" in state.data
+    assert "direct_reading_last_success" not in state.data
+
+    freezer.tick(timedelta(minutes=4))
+    assert await controller.get_data() is None
+
+    freezer.tick(timedelta(minutes=2))
+    with pytest.raises(ideenergy.ClientError):
+        await controller.get_data()
+
+
+async def test_historical_periods_become_historical_states(
+    client: MagicMock, state: SimpleNamespace
+) -> None:
+    periods = hourly_periods(1500, None)
+    client.get_historical_consumption.return_value.periods = periods
+    controller = _HistoricalConsumptionDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    [hist_state] = await controller.get_data()
+
+    assert hist_state.state == 1.5
+    assert hist_state.timestamp == periods[0].end.timestamp()
+    assert hist_state.attributes == {"last_reset": periods[0].start}
+
+
+async def test_power_demand_becomes_historical_states(
+    client: MagicMock, state: SimpleNamespace
+) -> None:
+    instant = datetime(2026, 6, 1, 12, tzinfo=LOCAL_TZ)
+    client.get_historical_power_demand.return_value.demands = [
+        ideenergy.types.DemandAtInstant(dt=instant, value=3300)
+    ]
+    controller = _PowerDemandPeaksDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    [hist_state] = await controller.get_data()
+
+    assert hist_state.state == 3.3
+    assert hist_state.timestamp == instant.timestamp()
+
+
+async def test_historical_range_is_timezone_aware(
+    client: MagicMock, state: SimpleNamespace
+) -> None:
+    controller = _HistoricalConsumptionDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    await controller.get_data()
+
+    kwargs = client.get_historical_consumption.await_args.kwargs
+    assert kwargs["start"].utcoffset() is not None
+    assert kwargs["end"].utcoffset() is not None
+
+
+async def test_only_active_datasets_are_fetched(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+
+    result = await coordinator._async_update_data()
+
+    assert result[DataSet.DIRECT_READING]["measure_accumulated"] == 1234
+    assert result[DataSet.HISTORICAL_CONSUMPTION] is None
+    client.get_historical_consumption.assert_not_awaited()
+    client.get_historical_generation.assert_not_awaited()
+    client.get_historical_power_demand.assert_not_awaited()
+
+
+async def test_failing_dataset_does_not_stop_the_others(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_measure.side_effect = ideenergy.ClientError
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    result = await coordinator._async_update_data()
+
+    assert result[DataSet.DIRECT_READING] is None
+    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
+
+
+async def test_datasets_are_reference_counted(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    name = DataSet.DIRECT_READING.name
+
+    coordinator.activate_dataset(DataSet.DIRECT_READING)
+    coordinator.activate_dataset(DataSet.DIRECT_READING)
+    assert coordinator.dataset_counter[name] == 2
+
+    for _ in range(3):
+        coordinator.deactivate_dataset(DataSet.DIRECT_READING)
+    assert coordinator.dataset_counter[name] == 0
+
+    await hass.async_block_till_done()
+    await coordinator.async_shutdown()
+
+
+async def test_rejected_request_does_not_block_the_next_datasets(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    """i-DE answers 403 to everything after a 403, until a new login."""
+    forbidden = ideenergy.RequestFailedError(MagicMock(status=403))
+    consumption = client.get_historical_consumption.return_value
+    session_blocked = False
+
+    def reject_measure() -> None:
+        nonlocal session_blocked
+        session_blocked = True
+        raise forbidden
+
+    def get_consumption(**kwargs: datetime) -> ideenergy.types.HistoricalConsumption:
+        if session_blocked:
+            raise forbidden
+        return consumption
+
+    def login() -> None:
+        nonlocal session_blocked
+        session_blocked = False
+
+    client.get_measure.side_effect = reject_measure
+    client.get_historical_consumption.side_effect = get_consumption
+    client.login.side_effect = login
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    result = await coordinator._async_update_data()
+
+    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
+
+
+async def test_failed_new_login_is_not_fatal(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_measure.side_effect = ideenergy.RequestFailedError(MagicMock(status=403))
+    client.login.side_effect = ideenergy.ClientError
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    result = await coordinator._async_update_data()
+
+    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
