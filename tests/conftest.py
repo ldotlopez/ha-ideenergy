@@ -59,6 +59,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[MagicMock]:
     with patch("ideenergy.Client", autospec=True) as client_class:
         fake = client_class.return_value
         fake.__str__.return_value = "fake-client"
+        fake.is_logged = True
         fake.get_contracts.return_value = [
             {"cups": CUPS, "direccion": "Calle Falsa 1", "codContrato": CONTRACT_ID}
         ]

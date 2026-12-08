@@ -24,10 +24,13 @@ from datetime import datetime, timedelta
 from logging import getLogger
 
 import ideenergy
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, dt_util
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant_historical_sensor import HistoricalState
 
+from .auth import IDeEnergyLogin
 from .const import UPDATE_INTERVAL
 from .store import IDeEnergyConfigEntryState
 
@@ -68,9 +71,22 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         client: ideenergy.Client,
         config_entry_state: IDeEnergyConfigEntryState,
         update_interval: timedelta = UPDATE_INTERVAL,
+        config_entry: ConfigEntry | None = None,
     ):
         name = f"{client} coordinator" if client else "i-de coordinator"
-        super().__init__(hass, LOGGER, name=name, update_interval=update_interval)
+        super().__init__(
+            hass,
+            LOGGER,
+            config_entry=config_entry,
+            name=name,
+            update_interval=update_interval,
+        )
+        self.login = IDeEnergyLogin(
+            hass=hass,
+            client=client,
+            config_entry_state=config_entry_state,
+            entry_id=config_entry.entry_id if config_entry else "unknown",
+        )
 
         # Use dataset names as keys so all counter accesses are consistent.
         self.dataset_counter = {ds.name: 0 for ds in IDeEnergyCoordinatorDataSet}
@@ -81,18 +97,22 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
             IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION: _HistoricalConsumptionDatasetController(
                 client=client,
                 config_entry_state=config_entry_state,
+                login=self.login,
             ),
             IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION: _HistoricalGenerationDatasetController(
                 client=client,
                 config_entry_state=config_entry_state,
+                login=self.login,
             ),
             IDeEnergyCoordinatorDataSet.POWER_DEMAND_PEAKS: _PowerDemandPeaksDatasetController(
                 client=client,
                 config_entry_state=config_entry_state,
+                login=self.login,
             ),
             IDeEnergyCoordinatorDataSet.DIRECT_READING: _DirectReadingDatasetController(
                 client=client,
                 config_entry_state=config_entry_state,
+                login=self.login,
             ),
         }
 
@@ -168,6 +188,9 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
             if self.dataset_counter[ds.name] > 0:
                 try:
                     updated_data[ds] = await controller.get_data()
+                except ConfigEntryAuthFailed:
+                    # Stops the updates and asks the user to authenticate
+                    raise
                 # Any error: letting it out would discard the datasets already
                 # fetched, which are not requested again for hours
                 except Exception as e:
@@ -200,9 +223,14 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         Once i-DE rejects a request (i.e. 403 on a meter reading) it rejects every
         following one in that session.
         """
+        if not self.login.ready():
+            return
+
         try:
-            await self._client.login()
-        except ideenergy.ClientError:
+            await self.login.async_login(force=True)
+        except ConfigEntryAuthFailed:
+            raise
+        except Exception:
             LOGGER.exception(f"[{self._client}] unable to log in again")
 
 
@@ -219,9 +247,11 @@ class _DatasetController:
         *,
         client: ideenergy.Client,
         config_entry_state: IDeEnergyConfigEntryState,
+        login: IDeEnergyLogin | None = None,
     ) -> None:
         self._client = client
         self._config_entry_state = config_entry_state
+        self._login = login
 
     async def get_data(self) -> dict[str, int | float] | list[HistoricalState] | None:
         if self._state_is_too_recent_with_debug(
@@ -242,10 +272,15 @@ class _DatasetController:
         ):
             return None
 
+        if self._login and not self._client.is_logged and not self._login.ready():
+            return None
+
         async with self._track_state_timestamps(
             success_key=self.LAST_SUCCESS_STATE_KEY,
             attempt_key=self.LAST_ATTEMPT_STATE_KEY,
         ):
+            if self._login:
+                await self._login.async_login()
             return await self._async_fetch_data()
 
     async def _async_fetch_data(self) -> dict[str, int | float] | list[HistoricalState]:
@@ -340,14 +375,6 @@ class _DirectReadingDatasetController(_DatasetController):
     LAST_SUCCESS_MAX_AGE = timedelta(hours=6)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 
-    def __init__(
-        self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
-    ) -> None:
-        super().__init__(
-            client=client,
-            config_entry_state=config_entry_state,
-        )
-
     async def _async_fetch_data(self) -> dict[str, int | float]:
         data = await self._client.get_measure()
 
@@ -359,14 +386,6 @@ class _DirectReadingDatasetController(_DatasetController):
 
 class _HistoricalDatasetController(_DatasetController):
     HISTORICAL_PERIOD_LENGTH = timedelta(days=7)
-
-    def __init__(
-        self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
-    ) -> None:
-        super().__init__(
-            client=client,
-            config_entry_state=config_entry_state,
-        )
 
     async def _async_fetch_data(self) -> list[HistoricalState]:
         # ideenergy >= 3.0 requires timezone-aware datetimes
@@ -429,14 +448,6 @@ class _PowerDemandPeaksDatasetController(_DatasetController):
     FAILURES_STATE_KEY = "power_demand_peaks_failures"
     LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
-
-    def __init__(
-        self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
-    ) -> None:
-        super().__init__(
-            client=client,
-            config_entry_state=config_entry_state,
-        )
 
     async def _async_fetch_data(self) -> list[HistoricalState]:
         def historical_power_demand_as_historical_state(
