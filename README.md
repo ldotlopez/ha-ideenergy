@@ -62,7 +62,7 @@ Repeat the configuration flow if you want to add more contracts.
 
 ## Sensors
 
-- **Accumulated Consumption**: direct meter reading, intended for the Energy Dashboard. Disabled by default, because the i-DE meter reading API is slow, unstable and can get your account blocked.
+- **Accumulated Consumption**: direct meter reading, intended for the Energy Dashboard.
 - **Historical Consumption**: energy usage history with better precision than the direct reading sensor.
 - **Historical Generation**: historical solar generation data with the same delayed availability.
 

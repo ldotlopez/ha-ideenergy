@@ -220,9 +220,6 @@ class AccumulatedConsumption(RestoreSensor, CoordinatorEntity, SensorEntity):
     I_DE_ENTITY_NAME = "Accumulated Consumption"
     I_DE_DATA_SET = {IDeEnergyCoordinatorDataSet.DIRECT_READING}
 
-    # The meter reading API is slow, unstable and may get the account blocked
-    _attr_entity_registry_enabled_default = False
-
     coordinator: IDeEnergyDataCoordinator
 
     def __init__(

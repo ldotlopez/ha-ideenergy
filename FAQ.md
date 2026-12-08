@@ -4,7 +4,7 @@
 
 A. The integration exposes three sensors:
 
-- **Accumulated Consumption**: direct meter reading. It is disabled by default: it depends on the i-DE service-point API, which is slow, unstable and can get your user account blocked. Enable it only if you accept that risk.
+- **Accumulated Consumption**: direct meter reading. It is enabled by default, but it depends on the i-DE service-point API and can be slow or temporarily unavailable.
 - **Historical Consumption**: statistics-backed sensor for delayed consumption history. It is enabled by default and is stable.
 - **Historical Generation**: statistics-backed sensor for delayed solar generation history. It is disabled by default because not every installation has solar generation, but it is stable if you enable it.
 
