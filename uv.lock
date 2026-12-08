@@ -1096,14 +1096,14 @@ wheels = [
 
 [[package]]
 name = "homeassistant-historical-sensor"
-version = "3.0.0a4"
+version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "importlib-metadata" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f1/5a/1dc9ffa0e1d22f1c732e0ace619088c9083431492d073cb49731405f5c36/homeassistant_historical_sensor-3.0.0a4.tar.gz", hash = "sha256:ff1ddd94ea1c80af2240b8ae8946160cf56b709e67b0516fdfecff088f106432", size = 24599, upload-time = "2026-04-08T17:11:25.133Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1c/cb/7b44b4c0758892bcb1988b398cec630aa5a1ae1c742c95ba54db380c7615/homeassistant_historical_sensor-3.0.0.tar.gz", hash = "sha256:988de18ad4e29e99944ad518b4b44a66fad04a104f268617b7765fc1b361744d", size = 26408, upload-time = "2026-12-08T09:59:07.809Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/92/d9/5e15fc2582bd4d7f02b048d1edc18d64bf2da1f820e1a17330fae6f2524e/homeassistant_historical_sensor-3.0.0a4-py3-none-any.whl", hash = "sha256:801b61eb45e7213a2d7ca48557ebdae7bb6e5fa1862b27007a49c4546fec5049", size = 23126, upload-time = "2026-04-08T17:11:23.553Z" },
+    { url = "https://files.pythonhosted.org/packages/57/53/b3a63aa3d158005347158c5b4db64750ccc9905a70441db7e8b6a1e4d255/homeassistant_historical_sensor-3.0.0-py3-none-any.whl", hash = "sha256:1e0de878a126be20551398b33e950615c9dcfad7a849b20f1db249835c68bdcb", size = 23253, upload-time = "2026-12-08T09:59:06.846Z" },
 ]
 
 [[package]]
@@ -1132,7 +1132,7 @@ requires-dist = [{ name = "importlib-metadata", marker = "python_full_version >=
 [package.metadata.requires-dev]
 dev = [
     { name = "homeassistant", specifier = ">=2026.12.1" },
-    { name = "homeassistant-historical-sensor", specifier = "==3.0.0a4" },
+    { name = "homeassistant-historical-sensor", specifier = "==3.0.0" },
     { name = "ideenergy", specifier = "==3.0.0a1" },
     { name = "ipdb", specifier = ">=0.13.13" },
     { name = "ipython", specifier = ">=9.12.0" },

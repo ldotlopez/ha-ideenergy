@@ -38,7 +38,7 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
-    "homeassistant-historical-sensor==3.0.0a4",
+    "homeassistant-historical-sensor==3.0.0",
     "homeassistant>=2026.12.1",
     "ideenergy==3.0.0a1",
     "ipdb>=0.13.13",
