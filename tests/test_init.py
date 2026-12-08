@@ -1,7 +1,6 @@
 from unittest.mock import MagicMock
 
 import ideenergy
-import pytest
 from homeassistant.components.recorder import Recorder
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
@@ -44,11 +43,6 @@ async def test_failed_keepalive_does_not_prevent_setup(
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="async_setup_entry returns False, so HA never retries",
-)
 async def test_failed_contract_details_is_retried(
     recorder_mock: Recorder,
     hass: HomeAssistant,

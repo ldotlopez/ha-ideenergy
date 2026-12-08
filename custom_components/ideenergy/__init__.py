@@ -20,9 +20,14 @@ import logging
 import os
 
 import ideenergy
-from homeassistant.config_entries import ConfigEntry, ConfigEntryNotReady
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    ConfigEntryError,
+    ConfigEntryNotReady,
+)
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.loader import async_get_loaded_integration
@@ -54,14 +59,6 @@ async def async_setup_entry(
     # Setup API
     client = get_i_de_energy_api(hass, entry)
 
-    try:
-        contract_details = await client.get_contract_details()
-    except ideenergy.ClientError as e:
-        LOGGER.debug(f"Unable to initialize integration: {e}")
-        return False
-
-    device_info = get_i_de_energy_device_info(contract_details)
-
     ##
     # Setup config entry state
     config_entry_state = IDeEnergyConfigEntryState(hass, entry)
@@ -75,7 +72,27 @@ async def async_setup_entry(
         client=client,
         config_entry_state=config_entry_state,
         update_interval=UPDATE_INTERVAL,
+        config_entry=entry,
     )
+
+    if not client.is_logged and not coordinator.login.ready():
+        raise ConfigEntryNotReady("Waiting before logging in again")
+
+    try:
+        await coordinator.login.async_login()
+        contract_details = await client.get_contract_details()
+    except ConfigEntryAuthFailed:
+        raise
+    except ideenergy.InvalidContractError as e:
+        # Retrying can't help, the user has to reconfigure
+        raise ConfigEntryError(f"{e}") from e
+    except Exception as e:
+        # Every retry of the setup logs in again: space them out
+        await coordinator.login.async_postpone()
+        raise ConfigEntryNotReady(f"Unable to initialize integration: {e}") from e
+
+    device_info = get_i_de_energy_device_info(contract_details)
+
     await coordinator.async_config_entry_first_refresh()
     if not coordinator.last_update_success:
         raise ConfigEntryNotReady
@@ -92,7 +109,6 @@ async def async_setup_entry(
     ##
     # Forward setups
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
 
     return True
 
@@ -103,14 +119,6 @@ async def async_unload_entry(
 ) -> bool:
     """Handle removal of an entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-
-
-async def async_reload_entry(
-    hass: HomeAssistant,
-    entry: IntegrationIDeEnergyConfigEntry,
-) -> None:
-    """Reload config entry."""
-    await hass.config_entries.async_reload(entry.entry_id)
 
 
 # async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry):

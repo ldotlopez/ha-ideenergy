@@ -414,11 +414,8 @@ async def test_unexpected_error_does_not_discard_other_datasets(
 async def test_rejected_login_is_not_repeated(
     hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
 ) -> None:
-    """The error comes from the login the library makes before the request."""
     client.is_logged = False
-    client.get_historical_consumption.side_effect = ideenergy.RequestFailedError(
-        MagicMock(status=403)
-    )
+    client.login.side_effect = ideenergy.RequestFailedError(MagicMock(status=403))
     coordinator = IDeEnergyDataCoordinator(
         hass=hass, client=client, config_entry_state=state
     )
@@ -426,7 +423,8 @@ async def test_rejected_login_is_not_repeated(
 
     await coordinator._async_update_data()
 
-    client.login.assert_not_awaited()
+    client.login.assert_awaited_once()
+    client.get_historical_consumption.assert_not_awaited()
 
 
 async def test_failed_keepalive_does_not_abort_the_cycle(

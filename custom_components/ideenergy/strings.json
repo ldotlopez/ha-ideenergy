@@ -10,16 +10,39 @@
       },
       "contract": {
         "data": {
-          "contract": "[%key:common::config_flow::data::contract%]"
+          "contract": "Contract"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Authenticate again",
+        "description": "i-DE no longer accepts the session of this integration.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure",
+        "data": {
+          "username": "Username",
+          "password": "Password"
         }
       }
     },
     "error": {
       "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
-      "unknown": "[%key:common::config_flow::error::unknown%]"
+      "unknown": "[%key:common::config_flow::error::unknown%]",
+      "two_factor_required": "i-DE asks for two-factor authentication, which is not supported yet. Renew your access code on the i-DE website and try again."
     },
     "abort": {
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
+      "contract_not_found": "This account has no contract for the CUPS of this entry."
+    }
+  },
+  "issues": {
+    "login_failing": {
+      "title": "Unable to log in to i-DE",
+      "description": "The last attempts to log in failed. It is usually a temporary problem of the i-DE service or of the network, and the integration keeps trying."
     }
   }
 }

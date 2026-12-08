@@ -30,6 +30,16 @@ A. No. These are statistics-backed helper entities, not live meter sensors. They
 
 Historical data is delayed, usually by about 24 to 48 hours.
 
+## Q. Home Assistant asks me to authenticate again. Why?
+
+i-DE rejected your credentials 3 times, or asked for two-factor authentication. The integration stops making requests until you authenticate again, to avoid getting your account blocked. Two-factor authentication is not supported yet: renew your access code on the i-DE website first.
+
+Network or i-DE service errors never ask for credentials. If logging in keeps failing for that reason, you will see a notice in Settings → Repairs.
+
+## Q. How do I change my password or contract?
+
+Use "Reconfigure" in the integration's menu, in Settings → Devices & services. There is no need to remove it. The new contract must belong to the same CUPS, because sensors and statistics are tied to it.
+
 ## Q. I have multiple contracts. What is recommended?
 
 A. Multiple contracts are supported, but each extra direct-reading sensor increases the chance of rate-limit problems. If you run into issues, keep only the contracts you actually need enabled and prefer the statistics-based sensors when possible.
