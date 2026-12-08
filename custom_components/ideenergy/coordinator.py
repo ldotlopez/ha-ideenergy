@@ -15,12 +15,12 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301,
 # USA.
 
+
 from __future__ import annotations
 
 import contextlib
 import enum
-from collections.abc import Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 from logging import getLogger
 
 import ideenergy
@@ -32,37 +32,6 @@ from .const import UPDATE_INTERVAL
 from .store import IDeEnergyConfigEntryState
 
 LOGGER = getLogger(__name__)
-
-# Direct reading (accumulated consumption, instant demand)
-DIRECT_READING_LAST_SUCCESS_STORED_STATE_KEY = "direct_reading_last_success"
-DIRECT_READING_LAST_ATTEMPT_STORED_STATE_KEY = "direct_reading_last_attempt"
-DIRECT_READING_LAST_SUCCESS_MAX_AGE = timedelta(hours=6)
-DIRECT_READING_LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
-
-# Historical consumption
-HISTORICAL_CONSUMPTION_LAST_SUCCESS_STORED_STATE_KEY = (
-    "historical_consumption_last_success"
-)
-HISTORICAL_CONSUMPTION_LAST_ATTEMPT_STORED_STATE_KEY = (
-    "historical_consumption_last_attempt"
-)
-HISTORICAL_CONSUMPTION_LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
-HISTORICAL_CONSUMPTION_LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
-
-# Historical Generation
-HISTORICAL_GENERATION_LAST_SUCCESS_STORED_STATE_KEY = (
-    "historical_generation_last_success"
-)
-HISTORICAL_GENERATION_LAST_ATTEMPT_STORED_STATE_KEY = (
-    "historical_generation_last_attempt"
-)
-HISTORICAL_GENERATION_LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
-HISTORICAL_GENERATION_LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
-
-MEASURE_ACCUMULATED_KEY = "measure_accumulated"
-MEASURE_INSTANT_KEY = "measure_instant"
-
-HISTORICAL_PERIOD_LENGHT = timedelta(days=7)
 
 
 ##
@@ -78,7 +47,8 @@ class IDeEnergyCoordinatorDataSet(enum.Enum):
 ##
 # IDeEnergyDataCoordinatorData: data stored inside the coordinator
 type IDeEnergyDataCoordinatorData = dict[
-    IDeEnergyCoordinatorDataSet, list[HistoricalState] | None
+    IDeEnergyCoordinatorDataSet,
+    dict[str, int | float] | list[HistoricalState] | None,
 ]
 
 
@@ -99,7 +69,24 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         self.data = {k: None for k in IDeEnergyCoordinatorDataSet}
 
         self._client = client
-        self._config_entry_state = config_entry_state
+        self._dataset_controllers = {
+            IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION: _HistoricalConsumptionDatasetController(
+                client=client,
+                config_entry_state=config_entry_state,
+            ),
+            IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION: _HistoricalGenerationDatasetController(
+                client=client,
+                config_entry_state=config_entry_state,
+            ),
+            IDeEnergyCoordinatorDataSet.POWER_DEMAND_PEAKS: _PowerDemandPeaksDatasetController(
+                client=client,
+                config_entry_state=config_entry_state,
+            ),
+            IDeEnergyCoordinatorDataSet.DIRECT_READING: _DirectReadingDatasetController(
+                client=client,
+                config_entry_state=config_entry_state,
+            ),
+        }
 
     def activate_dataset(self, dataset: IDeEnergyCoordinatorDataSet) -> None:
         self.dataset_counter[dataset.name] += 1
@@ -159,23 +146,19 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
 
         updated_data = {}
 
-        fns = {
-            IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION: self._async_get_historical_consumption,
-            IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION: self._async_get_historical_generation,
-            IDeEnergyCoordinatorDataSet.POWER_DEMAND_PEAKS: self._async_get_power_demand_peaks,
-            IDeEnergyCoordinatorDataSet.DIRECT_READING: self._async_get_direct_reading_data,
-        }
         await self._client.renew_session()
         LOGGER.info(f"[{self._client}] session renewed")
 
-        for ds, fn in fns.items():
+        for ds, controller in self._dataset_controllers.items():
             if self.dataset_counter[ds.name] > 0:
                 try:
-                    updated_data[ds] = await fn()
-                except ideenergy.ClientError:
+                    updated_data[ds] = await controller.get_data()
+                except ideenergy.ClientError as e:
                     LOGGER.exception(
                         f"[{self._client}] error updating dataset '{ds.name}'"
                     )
+                    if isinstance(e, ideenergy.RequestFailedError):
+                        await self._async_new_session()
                     continue
                 if updated_data[ds] is None:
                     LOGGER.info(
@@ -187,131 +170,57 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         data = self.data | {k: v for k, v in updated_data.items() if v is not None}
         return data
 
-    async def _async_get_direct_reading_data(self) -> dict[str, int | float]:
-        if self._state_is_too_recent_with_debug(
-            key=DIRECT_READING_LAST_SUCCESS_STORED_STATE_KEY,
-            max_age=DIRECT_READING_LAST_SUCCESS_MAX_AGE,
-            label="DIRECT_READING success check",
-        ):
-            return None
+    async def _async_new_session(self) -> None:
+        """Log in again after a rejected request.
 
-        if self._state_is_too_recent_with_debug(
-            key=DIRECT_READING_LAST_ATTEMPT_STORED_STATE_KEY,
-            max_age=DIRECT_READING_LAST_ATTEMPT_MAX_AGE,
-            label="DIRECT_READING attempt check",
-        ):
-            return None
+        Once i-DE rejects a request (i.e. 403 on a meter reading) it rejects every
+        following one in that session.
+        """
+        try:
+            await self._client.login()
+        except ideenergy.ClientError:
+            LOGGER.exception(f"[{self._client}] unable to log in again")
 
-        async with self._track_state_timestamps(
-            success_key=DIRECT_READING_LAST_SUCCESS_STORED_STATE_KEY,
-            attempt_key=DIRECT_READING_LAST_ATTEMPT_STORED_STATE_KEY,
-        ):
-            data = await self._client.get_measure()
 
-        return {
-            MEASURE_ACCUMULATED_KEY: data.accumulate,
-            MEASURE_INSTANT_KEY: data.instant,
-        }
+class _DatasetController:
+    DATASET: IDeEnergyCoordinatorDataSet
+    LAST_SUCCESS_STATE_KEY: str
+    LAST_ATTEMPT_STATE_KEY: str
+    LAST_SUCCESS_MAX_AGE: timedelta
+    LAST_ATTEMPT_MAX_AGE: timedelta
 
-    async def _async_get_historical_consumption(self) -> list[HistoricalState] | None:
-        return await self._async_get_historical_generic(
-            self._client.get_historical_consumption,
-            dataset=IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION,
-            last_success_state_key=HISTORICAL_CONSUMPTION_LAST_SUCCESS_STORED_STATE_KEY,
-            last_attempt_state_key=HISTORICAL_CONSUMPTION_LAST_ATTEMPT_STORED_STATE_KEY,
-            last_attempt_max_age=HISTORICAL_CONSUMPTION_LAST_ATTEMPT_MAX_AGE,
-            last_success_max_age=HISTORICAL_CONSUMPTION_LAST_SUCCESS_MAX_AGE,
-        )
-
-    async def _async_get_historical_generation(self) -> list[HistoricalState] | None:
-        return await self._async_get_historical_generic(
-            self._client.get_historical_generation,
-            dataset=IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION,
-            last_success_state_key=HISTORICAL_GENERATION_LAST_SUCCESS_STORED_STATE_KEY,
-            last_success_max_age=HISTORICAL_GENERATION_LAST_SUCCESS_MAX_AGE,
-            last_attempt_state_key=HISTORICAL_GENERATION_LAST_ATTEMPT_STORED_STATE_KEY,
-            last_attempt_max_age=HISTORICAL_GENERATION_LAST_ATTEMPT_MAX_AGE,
-        )
-
-    async def _async_get_power_demand_peaks(self) -> list[HistoricalState] | None:
-        def historical_power_demand_as_historical_state(
-            dai: ideenergy.DemandAtInstant,
-        ) -> HistoricalState | None:
-            # ideenergy >= 3.0 returns timezone-aware datetimes (Europe/Madrid)
-            dt = dai.dt
-
-            try:
-                return HistoricalState(
-                    state=dai.value / 1000,
-                    timestamp=dt_util.as_timestamp(dt),
-                    # attributes={"last_reset": last_reset},
-                )
-            except Exception:
-                LOGGER.exception(f"[{self._client}] invalid DemandAtInstant '{dai!r}'")
-                return None
-
-        data = await self._client.get_historical_power_demand()
-        hist_states = [
-            historical_power_demand_as_historical_state(dai) for dai in data.demands
-        ]
-        hist_states = [hs for hs in hist_states if hs is not None]
-
-        return hist_states
-
-    async def _async_get_historical_generic(
+    def __init__(
         self,
-        afn: Callable,
         *,
-        dataset=IDeEnergyCoordinatorDataSet,
-        last_attempt_max_age: timedelta,
-        last_attempt_state_key: str,
-        last_success_max_age: timedelta,
-        last_success_state_key: str,
-    ) -> list[HistoricalState] | None:
+        client: ideenergy.Client,
+        config_entry_state: IDeEnergyConfigEntryState,
+    ) -> None:
+        self._client = client
+        self._config_entry_state = config_entry_state
+
+    async def get_data(self) -> dict[str, int | float] | list[HistoricalState] | None:
         if self._state_is_too_recent_with_debug(
-            key=last_success_state_key,
-            max_age=last_success_max_age,
-            label=f"{dataset.name} success check",
+            key=self.LAST_SUCCESS_STATE_KEY,
+            max_age=self.LAST_SUCCESS_MAX_AGE,
+            label=f"{self.DATASET.name} success check",
         ):
             return None
 
         if self._state_is_too_recent_with_debug(
-            key=last_attempt_state_key,
-            max_age=last_attempt_max_age,
-            label=f"{dataset.name} attempt check",
+            key=self.LAST_ATTEMPT_STATE_KEY,
+            max_age=self.LAST_ATTEMPT_MAX_AGE,
+            label=f"{self.DATASET.name} attempt check",
         ):
             return None
-
-        # ideenergy >= 3.0 requires timezone-aware datetimes
-        end = dt_util.now()
-        start = end - HISTORICAL_PERIOD_LENGHT
 
         async with self._track_state_timestamps(
-            success_key=last_success_state_key,
-            attempt_key=last_attempt_state_key,
+            success_key=self.LAST_SUCCESS_STATE_KEY,
+            attempt_key=self.LAST_ATTEMPT_STATE_KEY,
         ):
-            data = await afn(start=start, end=end)
+            return await self._async_fetch_data()
 
-        def as_historical_state(
-            pv: ideenergy.PeriodValue,
-        ) -> HistoricalState | None:
-            # ideenergy >= 3.0 returns timezone-aware datetimes (Europe/Madrid)
-            dt = pv.end
-            last_reset = pv.start
-
-            try:
-                return HistoricalState(
-                    state=pv.value / 1000,
-                    timestamp=dt_util.as_timestamp(dt),
-                    attributes={"last_reset": last_reset},
-                )
-            except Exception:
-                LOGGER.error(f"[{self._client}] invalid PeriodValue '{pv!r}'")
-                return None
-
-        hist_states = [as_historical_state(pv) for pv in data.periods]
-        hist_states = [hs for hs in hist_states if hs is not None]
-        return hist_states
+    async def _async_fetch_data(self) -> dict[str, int | float] | list[HistoricalState]:
+        raise NotImplementedError
 
     async def _async_save_state_timestamp(
         self, key: str, timestamp: float | None = None
@@ -338,16 +247,6 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
     def _state_is_too_recent_with_debug(
         self, *, key: str, max_age: timedelta, label: str
     ) -> bool:
-        """Check if max_age timedelta has passed since key was last updated.
-
-        Args:
-            key: The state key to check
-            max_age: The maximum age timedelta
-            label: Debug label for logging
-
-        Returns:
-            True if not enough time has passed (too recent), False if enough time has passed
-        """
         now_ts = dt_util.as_timestamp(dt_util.now())
         now_dt = dt_util.as_local(dt_util.utc_from_timestamp(now_ts))
         max_age_seconds = max_age.total_seconds()
@@ -378,10 +277,138 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
 
             LOGGER.debug(
                 f"[{self._client}] {label}: too recent - "
-                f"last check: {prev_dt}, "
-                f"required interval: {max_age_seconds:.0f}s, "
-                f"remaining time: {remaining_seconds:.0f}s "
-                f"(will be ready at {fulfillment_dt})"
+                + f"last check: {prev_dt}, "
+                + f"required interval: {max_age_seconds:.0f}s, "
+                + f"remaining time: {remaining_seconds:.0f}s "
+                + f"(will be ready at {fulfillment_dt})"
             )
 
         return is_too_recent
+
+
+class _DirectReadingDatasetController(_DatasetController):
+    DATASET = IDeEnergyCoordinatorDataSet.DIRECT_READING
+    LAST_SUCCESS_STATE_KEY = "direct_reading_last_success"
+    LAST_ATTEMPT_STATE_KEY = "direct_reading_last_attempt"
+    LAST_SUCCESS_MAX_AGE = timedelta(hours=6)
+    LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
+    MEASURE_ACCUMULATED_KEY = "measure_accumulated"
+    MEASURE_INSTANT_KEY = "measure_instant"
+
+    def __init__(
+        self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
+    ) -> None:
+        super().__init__(
+            client=client,
+            config_entry_state=config_entry_state,
+        )
+
+    async def _async_fetch_data(self) -> dict[str, int | float]:
+        data = await self._client.get_measure()
+
+        return {
+            self.MEASURE_ACCUMULATED_KEY: data.accumulate,
+            self.MEASURE_INSTANT_KEY: data.instant,
+        }
+
+
+class _HistoricalDatasetController(_DatasetController):
+    HISTORICAL_PERIOD_LENGTH = timedelta(days=7)
+
+    def __init__(
+        self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
+    ) -> None:
+        super().__init__(
+            client=client,
+            config_entry_state=config_entry_state,
+        )
+
+    async def _async_fetch_data(self) -> list[HistoricalState]:
+        # ideenergy >= 3.0 requires timezone-aware datetimes
+        end = dt_util.now()
+        start = end - self.HISTORICAL_PERIOD_LENGTH
+        data = await self._async_fetch_historical_periods(start=start, end=end)
+
+        def as_historical_state(
+            pv: ideenergy.PeriodValue,
+        ) -> HistoricalState | None:
+            # ideenergy >= 3.0 returns timezone-aware datetimes (Europe/Madrid)
+            dt = pv.end
+            last_reset = pv.start
+
+            try:
+                return HistoricalState(
+                    state=pv.value / 1000,
+                    timestamp=dt_util.as_timestamp(dt),
+                    attributes={"last_reset": last_reset},
+                )
+            except Exception:
+                LOGGER.error(f"[{self._client}] invalid PeriodValue '{pv!r}'")
+                return None
+
+        hist_states = [as_historical_state(pv) for pv in data.periods]
+        return [hs for hs in hist_states if hs is not None]
+
+    async def _async_fetch_historical_periods(self, *, start: datetime, end: datetime):
+        raise NotImplementedError
+
+
+class _HistoricalConsumptionDatasetController(_HistoricalDatasetController):
+    DATASET = IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION
+    LAST_SUCCESS_STATE_KEY = "historical_consumption_last_success"
+    LAST_ATTEMPT_STATE_KEY = "historical_consumption_last_attempt"
+    LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
+    LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
+
+    async def _async_fetch_historical_periods(self, *, start: datetime, end: datetime):
+        return await self._client.get_historical_consumption(start=start, end=end)
+
+
+class _HistoricalGenerationDatasetController(_HistoricalDatasetController):
+    DATASET = IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION
+    LAST_SUCCESS_STATE_KEY = "historical_generation_last_success"
+    LAST_ATTEMPT_STATE_KEY = "historical_generation_last_attempt"
+    LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
+    LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
+
+    async def _async_fetch_historical_periods(self, *, start: datetime, end: datetime):
+        return await self._client.get_historical_generation(start=start, end=end)
+
+
+class _PowerDemandPeaksDatasetController(_DatasetController):
+    DATASET = IDeEnergyCoordinatorDataSet.POWER_DEMAND_PEAKS
+    LAST_SUCCESS_STATE_KEY = "power_demand_peaks_last_success"
+    LAST_ATTEMPT_STATE_KEY = "power_demand_peaks_last_attempt"
+    LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
+    LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
+
+    def __init__(
+        self, *, client: ideenergy.Client, config_entry_state: IDeEnergyConfigEntryState
+    ) -> None:
+        super().__init__(
+            client=client,
+            config_entry_state=config_entry_state,
+        )
+
+    async def _async_fetch_data(self) -> list[HistoricalState]:
+        def historical_power_demand_as_historical_state(
+            dai: ideenergy.DemandAtInstant,
+        ) -> HistoricalState | None:
+            # ideenergy >= 3.0 returns timezone-aware datetimes (Europe/Madrid)
+            dt = dai.dt
+
+            try:
+                return HistoricalState(
+                    state=dai.value / 1000,
+                    timestamp=dt_util.as_timestamp(dt),
+                )
+            except Exception:
+                LOGGER.exception(f"[{self._client}] invalid DemandAtInstant '{dai!r}'")
+                return None
+
+        data = await self._client.get_historical_power_demand()
+        hist_states = [
+            historical_power_demand_as_historical_state(dai) for dai in data.demands
+        ]
+
+        return [hs for hs in hist_states if hs is not None]

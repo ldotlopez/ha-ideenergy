@@ -1,55 +1,39 @@
 # FAQ
 
-## Q. Why "X" doesn't work
+## Q. What should I expect from this integration?
 
-A. Most features in this integration are experimental. If it's not listed as supported it's **not** supported. Double-check this.
+A. The integration exposes three sensors:
 
+- **Accumulated Consumption**: direct meter reading. It is disabled by default: it depends on the i-DE service-point API, which is slow, unstable and can get your user account blocked. Enable it only if you accept that risk.
+- **Historical Consumption**: statistics-backed sensor for delayed consumption history. It is enabled by default and is stable.
+- **Historical Generation**: statistics-backed sensor for delayed solar generation history. It is disabled by default because not every installation has solar generation, but it is stable if you enable it.
 
-## Q. Accumulated (or instant) consumption sensor is in an unknown state or doesn't show any data.
+Only the listed behavior is supported.
 
+## Q. Why is Accumulated Consumption unavailable or stale?
 
-A. Due to connectivity issues or i-DE server issues, you may not always obtain readings as expected. Keep in mind that sometimes a delay on the reading may occurr.
+A. It reads the service point directly. The i-DE API is unreliable and can fail or time out. Temporary gaps are normal, so give it some time before reporting a problem.
 
-Those two sensors read data directly from your service point. The i-de API for this data is **very** unreliable, > 50% of the calls fail. We try out best to circumvent this situation but we can't do magic.
+## Q. Why is Accumulated Consumption updated only every few hours?
 
-Also, due to connectivity issues or i-DE server issues, you may not always obtain readings as expected.
+A. The direct-reading path is throttled by the coordinator. After a successful read, it is not refreshed again for about 6 hours. If a read fails, the integration backs off for 5 minutes before trying again. This keeps the direct-reading API from being polled too aggressively.
 
-Give it some time, two or three days, before filing a bug.
+Instant power demand is not exposed as a sensor yet. The internal data source is already wired for it, and it may be exposed through a service in a future release.
 
+## Q. Why does Accumulated Consumption sometimes change only in whole kWh steps?
 
-## Q. Why accumulated (or instant) consumption sensors are only updated once at hour? Can be this interval shorter?
+A. Direct readings are integer values. If the meter changes by less than 1 kWh since the previous successful reading, the change may not appear until the next larger increment.
 
-These sensors need to read the service point directly.
+## Q. Historical Consumption or Historical Generation does not show a live state. Is that a bug?
 
-The i-de.es service point API is not very reliable, we try up to three calls before giving up in each update window (interval 50-59 of each hour).
+A. No. These are statistics-backed helper entities, not live meter sensors. They take delayed i-DE historical data and turn it into Home Assistant recorder statistics so the data can be used in History and Energy views.
 
-On the other hand, the i-de.es platform blocks users if the service point is queried your user if he queries the service point too often. In our experience, no more than 5-6 calls in 10 minutes.
+Historical data is delayed, usually by about 24 to 48 hours.
 
-The policy of updating the sensors only once an hour is given by the sum of these two situations.
+## Q. I have multiple contracts. What is recommended?
 
-## Q. Accumulated (or instant) consumption sensor shows 0 increment at some intervals.
+A. Multiple contracts are supported, but each extra direct-reading sensor increases the chance of rate-limit problems. If you run into issues, keep only the contracts you actually need enabled and prefer the statistics-based sensors when possible.
 
-A. Readings from this sensors only returns integer values. If from the last reading your meter indicates a variance minor then 1 kWh, the integration will not reflect any variance and that will only be recorded once the variance from the previous reading is greater then 1.
+## Q. Why is a feature missing?
 
-
-## Q. Historical sensors (consumption and generation) doesn't have a value
-
-A. They are not supposed to. Historical sensors are a hack, HomeAssistant is not supposed to have historical sensors.
-
-Historical sensors can't provide the current state, Home Assistant will show "undefined" state forever, it's OK and intentional. To view historical data you have to go [History](https://my.home-assistant.io/redirect/history/) → Select any historical sensor →  Go back some days.
-
-Keep in mind that historical data has a ~24h delay.
-
-Until 1.1.0 those sensors doen't generate statistic data. You need this data to them as an energy source in the energy panel.
-
-Before 1.1.0 you have to use the "Accumulated consumption" sensor as a source for the energy panel.
-
-## Q. I have a problem with multiple contracts: I got banned/Doesn't work
-
-We recommend disabling the "Accumulated" and "Instant" sensors if you have multiple contracts.
-
-Due to some issues with the API and rate limit it's very possible that i-de bans you have a few hours of running this integration.
-
-**Important**: Having multiple contracts it's different of having **configured** multiple contracts. You can have multiple contracts but have only one configured in Home Assistant, or you can have multiple contracts added in HomeAssistant but only one (or none) with mentioned sensors enabled.
-
-If you have multiple contracts I recommend you to only enable historical sensors.
+A. If it is not documented here or in the README, it should be considered unsupported.

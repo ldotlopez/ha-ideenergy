@@ -43,9 +43,9 @@ from homeassistant_historical_sensor import (
 )
 
 from .coordinator import (
-    MEASURE_ACCUMULATED_KEY,
     IDeEnergyCoordinatorDataSet,
     IDeEnergyDataCoordinator,
+    _DirectReadingDatasetController,
 )
 from .data import IntegrationIDeEnergyConfigEntry
 
@@ -224,6 +224,9 @@ class AccumulatedConsumption(RestoreSensor, CoordinatorEntity, SensorEntity):
     I_DE_ENTITY_NAME = "Accumulated Consumption"
     I_DE_DATA_SET = {IDeEnergyCoordinatorDataSet.DIRECT_READING}
 
+    # The meter reading API is slow, unstable and may get the account blocked
+    _attr_entity_registry_enabled_default = False
+
     coordinator: IDeEnergyDataCoordinator
 
     def __init__(
@@ -249,8 +252,9 @@ class AccumulatedConsumption(RestoreSensor, CoordinatorEntity, SensorEntity):
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
         reading = self.coordinator.data.get(IDeEnergyCoordinatorDataSet.DIRECT_READING)
-        if reading and MEASURE_ACCUMULATED_KEY in reading:
-            self._attr_native_value = reading[MEASURE_ACCUMULATED_KEY]
+        key = _DirectReadingDatasetController.MEASURE_ACCUMULATED_KEY
+        if reading and key in reading:
+            self._attr_native_value = reading[key]
             self.async_write_ha_state()
 
     # ==
