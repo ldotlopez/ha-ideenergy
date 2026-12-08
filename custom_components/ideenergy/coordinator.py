@@ -162,9 +162,12 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
                 try:
                     updated_data[ds] = await controller.get_data()
                 except ideenergy.ClientError as e:
-                    LOGGER.exception(
-                        f"[{self._client}] error updating dataset '{ds.name}'"
-                    )
+                    message = f"[{self._client}] error updating dataset '{ds.name}'"
+                    if ds is IDeEnergyCoordinatorDataSet.DIRECT_READING:
+                        # The meter is read remotely and often fails
+                        LOGGER.warning(f"{message}: {e}")
+                    else:
+                        LOGGER.exception(message)
                     if isinstance(e, ideenergy.RequestFailedError):
                         await self._async_new_session()
                     continue

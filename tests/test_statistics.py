@@ -3,6 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
+import ideenergy
 import pytest
 from homeassistant.components.recorder import Recorder, get_instance
 from homeassistant.components.recorder.statistics import statistics_during_period
@@ -157,3 +158,19 @@ async def test_sum_is_based_on_the_statistic_given_by_the_caller(
     result = await sensor.async_calculate_statistic_data(hist_states, latest=None)
 
     assert [row["sum"] for row in result] == [1.0, 3.0, 6.0]
+
+
+async def test_no_warning_while_there_is_no_data_yet(
+    recorder_mock: Recorder,
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    client: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """After a restart there is no data until the next fetch is due."""
+    client.get_historical_consumption.side_effect = ideenergy.ClientError
+
+    await setup_entry(hass, config_entry)
+
+    assert "no historical states available" not in caplog.text
+    await hass.config_entries.async_unload(config_entry.entry_id)

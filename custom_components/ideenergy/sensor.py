@@ -110,6 +110,11 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
     async def async_update_historical(self) -> None:
         pass
 
+    async def async_write_historical(self) -> None:
+        # No data until the first fetch is due, which can take hours after a restart
+        if self.historical_states:
+            await super().async_write_historical()
+
     # ==
     # Historical sensor
     # ==

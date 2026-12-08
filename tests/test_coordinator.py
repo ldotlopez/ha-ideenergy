@@ -1,6 +1,7 @@
 """Tests for refresh throttling, data conversion and dataset handling."""
 
 import contextlib
+import logging
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -354,3 +355,32 @@ async def test_success_resets_the_failure_count(
     assert await fetch_after(freezer, controller, minutes=6)
     assert await fetch_after(freezer, controller, minutes=6)
     assert not await fetch_after(freezer, controller, minutes=6)
+
+
+@pytest.mark.parametrize(
+    ("dataset", "method", "level"),
+    [
+        (DataSet.DIRECT_READING, "get_measure", logging.WARNING),
+        (DataSet.HISTORICAL_CONSUMPTION, "get_historical_consumption", logging.ERROR),
+    ],
+)
+async def test_only_meter_failures_are_expected(
+    hass: HomeAssistant,
+    client: MagicMock,
+    state: SimpleNamespace,
+    caplog: pytest.LogCaptureFixture,
+    dataset: DataSet,
+    method: str,
+    level: int,
+) -> None:
+    getattr(client, method).side_effect = ideenergy.ClientError
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[dataset.name] = 1
+
+    await coordinator._async_update_data()
+
+    [record] = [r for r in caplog.records if r.levelno >= logging.WARNING]
+    assert record.levelno == level
+    assert bool(record.exc_info) is (level == logging.ERROR)
