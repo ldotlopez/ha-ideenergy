@@ -36,11 +36,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
-from homeassistant_historical_sensor import (
-    HistoricalSensor,
-    HistoricalState,
-    hass_get_last_statistic,
-)
+from homeassistant_historical_sensor import HistoricalSensor, HistoricalState
 
 from .coordinator import (
     MEASURE_ACCUMULATED_KEY,
@@ -114,6 +110,11 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
     async def async_update_historical(self) -> None:
         pass
 
+    async def async_write_historical(self) -> None:
+        # No data until the first fetch is due, which can take hours after a restart
+        if self.historical_states:
+            await super().async_write_historical()
+
     # ==
     # Historical sensor
     # ==
@@ -166,10 +167,10 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
 
             return block * secs_per_hour
 
-        latest = await hass_get_last_statistic(self.hass, self.get_statistic_metadata())
-
         #
         # Get last sum sum from latest
+        #
+        # Don't query it again: hist_states has been filtered against this one
         #
         def extract_last_sum(latest) -> float:
             return float(latest["sum"]) if latest else 0
