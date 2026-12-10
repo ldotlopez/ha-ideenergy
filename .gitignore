@@ -117,3 +117,8 @@ config/*
 *.code-workspace
 .env
 .venb
+
+# Local files
+/NOTES.md
+/run-upgrade.sh
+/config.bck/
