@@ -1,7 +1,7 @@
 """Long term statistics written by the historical consumption sensor."""
 
 from datetime import UTC, datetime, timedelta
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import ideenergy
 import pytest
@@ -153,35 +153,56 @@ async def test_held_back_zero_hour_is_imported_by_a_later_fetch(
 
 
 async def test_states_without_value_are_discarded_with_a_warning(
-    integration: MockConfigEntry,
+    recorder_mock: Recorder,
     hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    client: MagicMock,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    await async_wait_recording_done(hass)
-    sensor = hass.data["entity_components"]["sensor"].get_entity(
-        f"sensor.{CUPS.lower()}_historical_consumption"
+    client.get_historical_consumption.return_value.periods = hourly_periods(
+        1000, None, 3000
     )
-    hist_states = [
-        HistoricalState(state=state, timestamp=period.end.timestamp())
-        for state, period in zip((1.0, None, 3.0), hourly_periods(0, 0, 0), strict=True)
-    ]
 
-    result = await sensor.async_calculate_statistic_data(hist_states, latest=None)
+    await setup_entry(hass, config_entry)
 
-    assert [(row["state"], row["sum"]) for row in result] == [(1.0, 1.0), (3.0, 4.0)]
+    rows = await read_statistics(hass)
+    assert [(state, total) for _, state, total in rows] == [(1.0, 1.0), (3.0, 4.0)]
     assert "discarded historical states without value" in caplog.text
+    assert not [x for x in caplog.records if x.levelname == "ERROR"]
+    await hass.config_entries.async_unload(config_entry.entry_id)
+
+
+async def test_unchanged_data_is_not_written_again(
+    integration: MockConfigEntry, hass: HomeAssistant
+) -> None:
+    await async_wait_recording_done(hass)
+    coordinator = integration.runtime_data.coordinator
+
+    with patch(
+        "homeassistant_historical_sensor.sensor.async_add_external_statistics"
+    ) as add_statistics:
+        coordinator.async_set_updated_data(dict(coordinator.data))
+        await hass.async_block_till_done()
+        add_statistics.assert_not_called()
+
+        new_states = list(coordinator.data[DataSet.HISTORICAL_CONSUMPTION])
+        coordinator.async_set_updated_data(
+            coordinator.data | {DataSet.HISTORICAL_CONSUMPTION: new_states}
+        )
+        await hass.async_block_till_done()
+        add_statistics.assert_called_once()
 
 
 @pytest.mark.parametrize(
     ("local_day", "first_utc"),
     [
         pytest.param(
-            datetime(2026, 3, 29),
+            datetime(2026, 3, 29),  # noqa: DTZ001
             datetime(2026, 3, 28, 23, tzinfo=UTC),
             id="spring-forward",
         ),
         pytest.param(
-            datetime(2026, 10, 25),
+            datetime(2026, 10, 25),  # noqa: DTZ001
             datetime(2026, 10, 24, 22, tzinfo=UTC),
             id="fall-back",
         ),

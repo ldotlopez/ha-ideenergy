@@ -21,7 +21,7 @@ from datetime import datetime
 from functools import cached_property
 from logging import getLogger
 from math import ceil
-from typing import cast
+from typing import ClassVar, cast
 
 from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
 from homeassistant.components.sensor import (
@@ -53,7 +53,7 @@ LOGGER = getLogger(__name__)
 class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
     I_DE_PLATFORM: str = PLATFORM
     I_DE_ENTITY_NAME: str
-    I_DE_DATA_SET: set
+    I_DE_DATA_SET: ClassVar[set]
     coordinator: IDeEnergyDataCoordinator
 
     def __init__(
@@ -73,6 +73,7 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
         )
 
         self._attr_state_attributes = {}
+        self._handled_states: list[HistoricalState] | None = None
 
     @cached_property
     def unique_id(self) -> str:
@@ -104,6 +105,12 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
+        # The coordinator ticks far more often than data is fetched: an unchanged
+        # list has already been handled
+        if self.historical_states is self._handled_states:
+            return
+
+        self._handled_states = self.historical_states
         self.hass.async_create_task(self.async_write_historical())
 
     # It's a coordinator entity, do nothing
@@ -227,7 +234,7 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
 class AccumulatedConsumption(RestoreSensor, CoordinatorEntity, SensorEntity):
     I_DE_PLATFORM = PLATFORM
     I_DE_ENTITY_NAME = "Accumulated Consumption"
-    I_DE_DATA_SET = {IDeEnergyCoordinatorDataSet.DIRECT_READING}
+    I_DE_DATA_SET: ClassVar[set] = {IDeEnergyCoordinatorDataSet.DIRECT_READING}
 
     coordinator: IDeEnergyDataCoordinator
 
@@ -289,7 +296,7 @@ class AccumulatedConsumption(RestoreSensor, CoordinatorEntity, SensorEntity):
 class HistoricalConsumption(IDeEnergySensor):
     I_DE_PLATFORM = PLATFORM
     I_DE_ENTITY_NAME = "Historical Consumption"
-    I_DE_DATA_SET = {IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION}
+    I_DE_DATA_SET: ClassVar[set] = {IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION}
 
     def get_statistic_metadata(self):
         meta = super().get_statistic_metadata()
@@ -305,7 +312,7 @@ class HistoricalConsumption(IDeEnergySensor):
 class HistoricalGeneration(IDeEnergySensor):
     I_DE_PLATFORM = PLATFORM
     I_DE_ENTITY_NAME = "Historical Generation"
-    I_DE_DATA_SET = {IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION}
+    I_DE_DATA_SET: ClassVar[set] = {IDeEnergyCoordinatorDataSet.HISTORICAL_GENERATION}
 
     _attr_entity_registry_enabled_default = False
 
