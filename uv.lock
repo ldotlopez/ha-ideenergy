@@ -1110,7 +1110,7 @@ wheels = [
 
 [[package]]
 name = "homeassistant-ideenergy"
-version = "2026.12.1b1"
+version = "2026.12.1b2"
 source = { virtual = "." }
 dependencies = [
     { name = "importlib-metadata" },
