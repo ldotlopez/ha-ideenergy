@@ -16,10 +16,11 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.ideenergy import get_i_de_energy_api
 from custom_components.ideenergy.auth import LOGIN_RETRY_DELAY, IDeEnergyLogin
-from custom_components.ideenergy.const import CONF_CONTRACT, DOMAIN
+from custom_components.ideenergy.const import CONF_CONTRACT, CONF_USER_TOKEN, DOMAIN
 
-from .conftest import CONTRACT_ID, CUPS, run_debounced_refresh
+from .conftest import CONTRACT_ID, CUPS, USER_TOKEN, run_debounced_refresh
 
 NEW_CREDENTIALS = {"username": "other-user", "password": "new-password"}
 OTHER_CONTRACT = {"cups": "ES9", "direccion": "Elsewhere", "codContrato": "999"}
@@ -201,7 +202,10 @@ async def test_reauth_updates_the_credentials(
     await hass.async_block_till_done()
 
     assert result["reason"] == "reauth_successful"
-    assert integration.data == NEW_CREDENTIALS | {CONF_CONTRACT: CONTRACT_ID}
+    assert integration.data == NEW_CREDENTIALS | {
+        CONF_CONTRACT: CONTRACT_ID,
+        CONF_USER_TOKEN: USER_TOKEN,
+    }
     assert integration.state is ConfigEntryState.LOADED
     # Throttling is kept: reloading must not read the meter again
     await run_debounced_refresh(hass)
@@ -243,7 +247,10 @@ async def test_reconfigure_accepts_a_new_contract_of_the_same_cups(
 
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
-    assert integration.data == NEW_CREDENTIALS | {CONF_CONTRACT: "555"}
+    assert integration.data == NEW_CREDENTIALS | {
+        CONF_CONTRACT: "555",
+        CONF_USER_TOKEN: USER_TOKEN,
+    }
     assert len(hass.config_entries.async_entries(DOMAIN)) == 1
 
 
@@ -338,3 +345,80 @@ async def test_reauth_survives_a_failure_listing_contracts(
     )
 
     assert result["errors"] == {"base": "unknown"}
+
+
+async def test_reauth_with_two_factor(
+    integration: MockConfigEntry, hass: HomeAssistant, client: MagicMock
+) -> None:
+    challenge = ideenergy.TwoFactorChallenge(num="1", masked_phone="******123")
+    client.is_logged = False
+    client.login.side_effect = ideenergy.TwoFactorRequiredError({}, challenge)
+    client.request_two_factor_code.return_value = challenge
+    client.user_token = "new-token"
+    result = await integration.start_reauth_flow(hass)
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], NEW_CREDENTIALS
+    )
+    assert result["step_id"] == "two_factor"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+
+    async def accept_code(code: str) -> None:
+        client.is_logged = True
+
+    client.submit_two_factor_code.side_effect = accept_code
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"code": "123456"}
+    )
+    await hass.async_block_till_done()
+
+    client.submit_two_factor_code.assert_awaited_once_with("123456")
+
+    assert result["reason"] == "reauth_successful"
+    assert integration.data == NEW_CREDENTIALS | {
+        CONF_CONTRACT: CONTRACT_ID,
+        CONF_USER_TOKEN: "new-token",
+    }
+    assert integration.state is ConfigEntryState.LOADED
+
+
+async def test_client_logs_in_with_the_stored_user_token(
+    hass: HomeAssistant, config_entry: MockConfigEntry
+) -> None:
+    get_i_de_energy_api(hass, config_entry)
+
+    assert ideenergy.Client.call_args.kwargs["user_token"] == USER_TOKEN
+
+
+async def test_login_stores_a_new_user_token(
+    hass: HomeAssistant,
+    config_entry: MockConfigEntry,
+    client: MagicMock,
+    state: SimpleNamespace,
+) -> None:
+    config_entry.add_to_hass(hass)
+    client.is_logged = False
+    client.user_token = "new-token"
+    login = IDeEnergyLogin(
+        hass=hass,
+        client=client,
+        config_entry_state=state,
+        entry_id=config_entry.entry_id,
+    )
+
+    await login.async_login()
+
+    assert config_entry.data[CONF_USER_TOKEN] == "new-token"
+    assert config_entry.data[CONF_CONTRACT] == CONTRACT_ID
+
+
+async def test_reauth_drops_the_token_of_the_old_credentials(
+    integration: MockConfigEntry, hass: HomeAssistant, client: MagicMock
+) -> None:
+    client.user_token = None
+    result = await integration.start_reauth_flow(hass)
+
+    await hass.config_entries.flow.async_configure(result["flow_id"], NEW_CREDENTIALS)
+    await hass.async_block_till_done()
+
+    assert integration.data[CONF_USER_TOKEN] is None

@@ -33,7 +33,13 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_loaded_integration
 
-from .const import CONF_CONTRACT, DOMAIN, SESSION_RENEW_INTERVAL, UPDATE_INTERVAL
+from .const import (
+    CONF_CONTRACT,
+    CONF_USER_TOKEN,
+    DOMAIN,
+    SESSION_RENEW_INTERVAL,
+    UPDATE_INTERVAL,
+)
 from .coordinator import IDeEnergyDataCoordinator
 from .data import IntegrationIDeEnergyConfigEntry, IntegrationIDeEnergyRunTimeData
 from .store import IDeEnergyConfigEntryState
@@ -157,6 +163,7 @@ def get_i_de_energy_api(hass: HomeAssistant, entry: ConfigEntry):
         username=entry.data[CONF_USERNAME],
         password=entry.data[CONF_PASSWORD],
         contract=entry.data[CONF_CONTRACT],
+        user_token=entry.data.get(CONF_USER_TOKEN),
         # Logins go through the integration (IDeEnergyLogin): it spaces out
         # retries and asks the user to authenticate when needed
         session_auto_refresh=False,

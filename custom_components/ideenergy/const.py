@@ -20,6 +20,8 @@ from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 CONF_CONTRACT = "contract"
+# Replaces the password in logins, so that i-DE does not ask for the SMS code
+CONF_USER_TOKEN = "user_token"
 CONFIG_ENTRY_VERSION = (
     3  # v2.1.3 2025-02-14
     # Change to 4 after v3 release, No migration provided, intentional
