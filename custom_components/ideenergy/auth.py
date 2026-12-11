@@ -26,7 +26,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.util import dt as dt_util
 
-from .const import DOMAIN
+from .const import CONF_USER_TOKEN, DOMAIN
 from .store import IDeEnergyConfigEntryState
 
 LOGIN_RETRY_DELAY = timedelta(minutes=5)
@@ -136,7 +136,17 @@ class IDeEnergyLogin:
             await self.async_postpone()
             raise
 
+        self._save_user_token()
         await async_forget_login_failures(self._hass, self._state, self._entry_id)
+
+    def _save_user_token(self) -> None:
+        """Store the token of the last login, which later logins use."""
+        token = self._client.user_token
+        entry = self._hass.config_entries.async_get_entry(self._entry_id)
+        if entry and token and token != entry.data.get(CONF_USER_TOKEN):
+            self._hass.config_entries.async_update_entry(
+                entry, data={**entry.data, CONF_USER_TOKEN: token}
+            )
 
     async def _async_require_auth(self) -> None:
         self._state.data[_AUTH_REQUIRED_KEY] = True

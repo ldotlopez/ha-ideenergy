@@ -8,7 +8,10 @@
       "cannot_connect": "Failed to connect",
       "invalid_auth": "Invalid authentication",
       "unknown": "Unexpected error",
-      "two_factor_required": "i-DE asks for two-factor authentication, which is not supported yet. Renew your access code on the i-DE website and try again."
+      "two_factor_required": "i-DE asks to renew the access of this account but does not offer an SMS code for it. Log in on the i-DE website and try again.",
+      "invalid_code": "i-DE rejected the code. Attempts left: {attempts}.",
+      "invalid_code_no_attempts": "i-DE rejected the code and might have blocked further attempts. Ask for a new code, or wait and try again later.",
+      "invalid_code_format": "The code must be 6 digits."
     },
     "step": {
       "user": {
@@ -36,6 +39,18 @@
         "data": {
           "username": "Username",
           "password": "Password"
+        }
+      },
+      "two_factor": {
+        "title": "Two-factor authentication",
+        "description": "i-DE asks for a code that it sends by SMS to {phone}. Submit to send it."
+      },
+      "two_factor_code": {
+        "title": "Enter the SMS code",
+        "description": "Enter the 6-digit code that i-DE sent to {phone}. To get a new SMS instead, check \"Send a new code\".",
+        "data": {
+          "code": "Code",
+          "resend": "Send a new code"
         }
       }
     }

@@ -34,7 +34,7 @@ Hours with 0 kWh at the end of the received data are not imported until a later 
 
 ## Q. Home Assistant asks me to authenticate again. Why?
 
-i-DE rejected your credentials 3 times, or asked for two-factor authentication. The integration stops making requests until you authenticate again, to avoid getting your account blocked. Two-factor authentication is not supported yet: renew your access code on the i-DE website first.
+i-DE rejected your credentials 3 times, or asked for two-factor authentication. The integration stops making requests until you authenticate again, to avoid getting your account blocked. If i-DE asks for a code sent by SMS, the authentication dialog of Home Assistant asks for it too: no need to visit the i-DE website. After that, the integration stores a token that i-DE gives on each login, which usually spares the code in later logins.
 
 Network or i-DE service errors never ask for credentials. If logging in keeps failing for that reason, you will see a notice in Settings → Repairs.
 

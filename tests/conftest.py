@@ -17,6 +17,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.ideenergy.const import (
     CONF_CONTRACT,
+    CONF_USER_TOKEN,
     CONFIG_ENTRY_VERSION,
     DOMAIN,
     LOCAL_TZ,
@@ -24,10 +25,12 @@ from custom_components.ideenergy.const import (
 
 CUPS = "ES0000000000000000AB"
 CONTRACT_ID = "123456789"
+USER_TOKEN = "user-token"
 ENTRY_DATA = {
     CONF_USERNAME: "user",
     CONF_PASSWORD: "password",
     CONF_CONTRACT: CONTRACT_ID,
+    CONF_USER_TOKEN: USER_TOKEN,
 }
 
 
@@ -61,6 +64,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[MagicMock]:
         fake = client_class.return_value
         fake.__str__.return_value = "fake-client"
         fake.is_logged = True
+        fake.user_token = USER_TOKEN
         fake.renew_session.return_value = None
         fake.get_contracts.return_value = [
             {"cups": CUPS, "direccion": "Calle Falsa 1", "codContrato": CONTRACT_ID}
