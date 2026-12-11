@@ -119,8 +119,9 @@ async def test_historical_periods_become_historical_states(
         client=client, config_entry_state=state
     )
 
-    [hist_state] = await controller.get_data()
+    hist_state, missing = await controller.get_data()
 
+    assert missing.state is None
     assert hist_state.state == 1.5
     assert hist_state.timestamp == periods[0].end.timestamp()
     assert hist_state.attributes == {"last_reset": periods[0].start}
@@ -210,56 +211,97 @@ async def test_datasets_are_reference_counted(
     await coordinator.async_shutdown()
 
 
-async def test_rejected_request_does_not_block_the_next_datasets(
-    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+@pytest.mark.parametrize(
+    "dataset", [DataSet.DIRECT_READING, DataSet.HISTORICAL_CONSUMPTION]
+)
+async def test_rejected_request_does_not_log_in_again(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace, dataset: DataSet
 ) -> None:
-    """i-DE answers 403 to everything after a 403, until a new login."""
     forbidden = ideenergy.RequestFailedError(MagicMock(status=403))
-    consumption = client.get_historical_consumption.return_value
-    session_blocked = False
-
-    def reject_measure() -> None:
-        nonlocal session_blocked
-        session_blocked = True
-        raise forbidden
-
-    def get_consumption(**kwargs: datetime) -> ideenergy.types.HistoricalConsumption:
-        if session_blocked:
-            raise forbidden
-        return consumption
-
-    def login() -> None:
-        nonlocal session_blocked
-        session_blocked = False
-
-    client.get_measure.side_effect = reject_measure
-    client.get_historical_consumption.side_effect = get_consumption
-    client.login.side_effect = login
+    client.get_measure.side_effect = forbidden
+    client.get_historical_consumption.side_effect = forbidden
     coordinator = IDeEnergyDataCoordinator(
         hass=hass, client=client, config_entry_state=state
     )
-    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
-    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+    coordinator.dataset_counter[dataset.name] = 1
 
-    result = await coordinator._async_update_data()
+    await coordinator._async_update_data()
 
-    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
+    client.login.assert_not_awaited()
 
 
-async def test_failed_new_login_is_not_fatal(
+async def test_updates_do_not_renew_a_live_session(
     hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
 ) -> None:
-    client.get_measure.side_effect = ideenergy.RequestFailedError(MagicMock(status=403))
-    client.login.side_effect = ideenergy.ClientError
     coordinator = IDeEnergyDataCoordinator(
         hass=hass, client=client, config_entry_state=state
     )
-    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+
+    await coordinator._async_update_data()
+
+    client.renew_session.assert_not_awaited()
+    client.login.assert_not_awaited()
+
+
+async def test_request_without_session_renews_it_first(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    # ideenergy reports no session after a failed request or once it expires
+    client.is_logged = False
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
     coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
 
     result = await coordinator._async_update_data()
 
+    client.renew_session.assert_awaited_once()
+    client.login.assert_not_awaited()
     assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3
+
+
+async def test_periodic_renewal(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+
+    await coordinator.async_renew_session()
+
+    client.renew_session.assert_awaited_once()
+
+
+async def test_failed_periodic_renewal_is_only_logged(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.renew_session.side_effect = ideenergy.RequestFailedError(
+        MagicMock(status=503)
+    )
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+
+    await coordinator.async_renew_session()
+    # Retries are spaced out
+    await coordinator.async_renew_session()
+
+    client.renew_session.assert_awaited_once()
+
+
+async def test_two_factor_on_periodic_renewal_starts_reauth(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.renew_session.side_effect = ideenergy.UserExpiredError({})
+    entry = MagicMock(entry_id="entry")
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state, config_entry=entry
+    )
+
+    await coordinator.async_renew_session()
+
+    entry.async_start_reauth.assert_called_once_with(hass)
 
 
 async def fetch_after(
@@ -415,29 +457,16 @@ async def test_rejected_login_is_not_repeated(
     hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
 ) -> None:
     client.is_logged = False
-    client.login.side_effect = ideenergy.RequestFailedError(MagicMock(status=403))
+    client.renew_session.side_effect = ideenergy.RequestFailedError(
+        MagicMock(status=403)
+    )
     coordinator = IDeEnergyDataCoordinator(
         hass=hass, client=client, config_entry_state=state
     )
     coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
 
     await coordinator._async_update_data()
+    await coordinator._async_update_data()
 
-    client.login.assert_awaited_once()
+    client.renew_session.assert_awaited_once()
     client.get_historical_consumption.assert_not_awaited()
-
-
-async def test_failed_keepalive_does_not_abort_the_cycle(
-    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
-) -> None:
-    client.renew_session.side_effect = ideenergy.RequestFailedError(
-        MagicMock(status=503)
-    )
-    coordinator = IDeEnergyDataCoordinator(
-        hass=hass, client=client, config_entry_state=state
-    )
-    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
-
-    result = await coordinator._async_update_data()
-
-    assert len(result[DataSet.HISTORICAL_CONSUMPTION]) == 3

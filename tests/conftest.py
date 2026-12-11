@@ -32,7 +32,8 @@ ENTRY_DATA = {
 
 
 def hourly_periods(
-    *values_wh: float, first: datetime = datetime(2026, 6, 1)
+    *values_wh: float,
+    first: datetime = datetime(2026, 6, 1),  # noqa: DTZ001
 ) -> list[ideenergy.types.ConsumptionForPeriod]:
     """Consecutive elapsed hours as Madrid aware datetimes, like ideenergy returns.
 
@@ -60,6 +61,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[MagicMock]:
         fake = client_class.return_value
         fake.__str__.return_value = "fake-client"
         fake.is_logged = True
+        fake.renew_session.return_value = None
         fake.get_contracts.return_value = [
             {"cups": CUPS, "direccion": "Calle Falsa 1", "codContrato": CONTRACT_ID}
         ]

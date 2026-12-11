@@ -77,20 +77,28 @@ class IDeEnergyLogin:
         elapsed = dt_util.utcnow().timestamp() - failed_at
         return not 0 <= elapsed <= LOGIN_RETRY_DELAY.total_seconds()
 
-    async def async_login(self, *, force: bool = False) -> None:
-        """Log in, unless there is already a session.
+    async def async_login(self) -> None:
+        """Make sure there is a session, unless there is already one.
 
         Raises ConfigEntryAuthFailed when the user has to step in.
         """
-        if self._client.is_logged and not force:
+        if self._client.is_logged:
             return
 
+        await self.async_renew()
+
+    async def async_renew(self) -> None:
+        """Renew the session: ideenergy keeps it alive or logs in again.
+
+        Every login goes through here, so that failures are handled once.
+        Raises ConfigEntryAuthFailed when the user has to step in.
+        """
         # Not even after a restart: only the user can solve it
         if self._state.data.get(_AUTH_REQUIRED_KEY):
             raise ConfigEntryAuthFailed("Waiting for the user to authenticate")
 
         try:
-            await self._client.login()
+            await self._client.renew_session()
 
         except ideenergy.UserExpiredError as e:
             # Two-factor authentication required, retrying can't solve it

@@ -46,7 +46,7 @@ def login_issue(hass: HomeAssistant) -> ir.IssueEntry | None:
 async def test_two_factor_asks_to_authenticate_at_once(
     hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
 ) -> None:
-    client.login.side_effect = ideenergy.UserExpiredError({})
+    client.renew_session.side_effect = ideenergy.UserExpiredError({})
 
     with pytest.raises(ConfigEntryAuthFailed):
         await make_login(hass, client, state).async_login()
@@ -58,7 +58,7 @@ async def test_third_rejection_asks_to_authenticate(
     state: SimpleNamespace,
     freezer: FrozenDateTimeFactory,
 ) -> None:
-    client.login.side_effect = ideenergy.CommandError({})
+    client.renew_session.side_effect = ideenergy.CommandError({})
 
     for _ in range(2):
         login = make_login(hass, client, state)  # The count survives restarts
@@ -76,7 +76,7 @@ async def test_success_resets_the_count(
     hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
 ) -> None:
     login = make_login(hass, client, state)
-    client.login.side_effect = [ideenergy.CommandError({})] * 2 + [None]
+    client.renew_session.side_effect = [ideenergy.CommandError({})] * 2 + [None]
     for _ in range(2):
         with pytest.raises(ideenergy.CommandError):
             await login.async_login()
@@ -102,14 +102,14 @@ async def test_service_errors_are_reported_in_repairs(
     error: Exception,
 ) -> None:
     login = make_login(hass, client, state)
-    client.login.side_effect = error
+    client.renew_session.side_effect = error
 
     for attempt in range(1, 5):
         with pytest.raises(type(error)):
             await login.async_login()
         assert (login_issue(hass) is not None) is (attempt >= 3)
 
-    client.login.side_effect = None
+    client.renew_session.side_effect = None
     await login.async_login()
 
     assert login_issue(hass) is None
@@ -136,16 +136,16 @@ async def test_two_factor_at_startup_starts_reauth(
     client: MagicMock,
 ) -> None:
     client.is_logged = False
-    client.login.side_effect = ideenergy.UserExpiredError({})
+    client.renew_session.side_effect = ideenergy.UserExpiredError({})
 
     await setup_entry(hass, config_entry)
 
     assert config_entry.state is ConfigEntryState.SETUP_ERROR
     assert len(reauth_flows(hass)) == 1
-    client.login.assert_awaited_once()
+    client.renew_session.assert_awaited_once()
 
 
-@pytest.mark.parametrize("failing", ["login", "get_contract_details"])
+@pytest.mark.parametrize("failing", ["renew_session", "get_contract_details"])
 async def test_startup_retries_do_not_hammer_the_login(
     recorder_mock: Recorder,
     hass: HomeAssistant,
@@ -160,7 +160,7 @@ async def test_startup_retries_do_not_hammer_the_login(
     await hass.config_entries.async_reload(config_entry.entry_id)
 
     assert config_entry.state is ConfigEntryState.SETUP_RETRY
-    client.login.assert_awaited_once()
+    client.renew_session.assert_awaited_once()
     await hass.config_entries.async_unload(config_entry.entry_id)
 
 
@@ -267,7 +267,7 @@ async def test_two_factor_while_running_starts_reauth(
     freezer: FrozenDateTimeFactory,
 ) -> None:
     client.is_logged = False
-    client.login.side_effect = ideenergy.UserExpiredError({})
+    client.renew_session.side_effect = ideenergy.UserExpiredError({})
 
     freezer.tick(timedelta(hours=13))
     async_fire_time_changed(hass)
@@ -287,7 +287,7 @@ async def test_no_more_logins_until_the_user_authenticates(
     error: Exception,
     attempts: int,
 ) -> None:
-    client.login.side_effect = error
+    client.renew_session.side_effect = error
     for _ in range(attempts):
         with pytest.raises((ConfigEntryAuthFailed, ideenergy.CommandError)):
             await make_login(hass, client, state).async_login()
@@ -295,7 +295,7 @@ async def test_no_more_logins_until_the_user_authenticates(
     with pytest.raises(ConfigEntryAuthFailed):
         await make_login(hass, client, state).async_login()  # Restart
 
-    assert client.login.await_count == attempts
+    assert client.renew_session.await_count == attempts
 
 
 async def test_invalid_contract_is_not_retried(
@@ -305,7 +305,7 @@ async def test_invalid_contract_is_not_retried(
     client: MagicMock,
 ) -> None:
     client.is_logged = False
-    client.login.side_effect = ideenergy.InvalidContractError(CONTRACT_ID)
+    client.renew_session.side_effect = ideenergy.InvalidContractError(CONTRACT_ID)
 
     await setup_entry(hass, config_entry)
 

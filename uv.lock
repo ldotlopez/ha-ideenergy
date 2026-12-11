@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.14.2"
 
 [[package]]
@@ -1135,7 +1135,7 @@ requires-dist = [{ name = "importlib-metadata", marker = "python_full_version >=
 dev = [
     { name = "homeassistant", specifier = ">=2026.12.1" },
     { name = "homeassistant-historical-sensor", specifier = "==3.0.0" },
-    { name = "ideenergy", specifier = "==3.0.0a1" },
+    { name = "ideenergy", specifier = "==3.0.0a2" },
     { name = "ipdb", specifier = ">=0.13.13" },
     { name = "ipython", specifier = ">=9.12.0" },
     { name = "pre-commit", specifier = ">=4.5.1" },
@@ -1220,16 +1220,16 @@ wheels = [
 
 [[package]]
 name = "ideenergy"
-version = "3.0.0a1"
+version = "3.0.0a2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "importlib-metadata" },
     { name = "python-dotenv" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/47/a3/2f3cd7a897cfb691aa9e3eb89cc683d394bd1d1e3444a510a62cfb28e3d5/ideenergy-3.0.0a1.tar.gz", hash = "sha256:f15b2686a283c429690f30ce88f263c52a9647b463c056857e50942067bd5712", size = 34357, upload-time = "2026-12-03T13:51:18.219Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d8/95/af81bfc39b3bc805f6712453e5762d697435dcc9da369d688a8047eac56a/ideenergy-3.0.0a2.tar.gz", hash = "sha256:4afe76b1053b9fda6aafcf60c89bfbe19d25576e9493f84f9e4bc5aa443f4ff4", size = 52523, upload-time = "2026-12-11T13:05:23.451Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/05/b9/2b1beade603e8498b78837fb047005dcde5109692bceca63b5b2a30811a8/ideenergy-3.0.0a1-py3-none-any.whl", hash = "sha256:7e2ef524044cb1e500e53a1a1b31cd71a7a36bf24d524d79872598bfe00d75e1", size = 34800, upload-time = "2026-12-03T13:51:17.246Z" },
+    { url = "https://files.pythonhosted.org/packages/4f/75/fbfd5643d3753ff845e2242fdee094461e9aec9f14b1f178cd97ebbd2de3/ideenergy-3.0.0a2-py3-none-any.whl", hash = "sha256:880ac2e710ec988ccc882980446a5a47330a41ce3a5b0ebf5b0d984ebfef93df", size = 49209, upload-time = "2026-12-11T13:05:22.125Z" },
 ]
 
 [[package]]

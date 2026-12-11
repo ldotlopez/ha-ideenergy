@@ -149,7 +149,6 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         coordinator.async_config_entry_first_refresh.
         """
         # await self._client.login()
-        pass
 
     async def _async_update_data(self) -> IDeEnergyDataCoordinatorData:
         """Fetch data from API endpoint.
@@ -174,16 +173,6 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
 
         updated_data = {}
 
-        # A failure here must not stop the datasets: requesting them logs in again
-        try:
-            await self._client.renew_session()
-        except Exception as e:
-            LOGGER.warning(
-                f"[{self._client}] unable to renew session: {type(e).__name__}: {e}"
-            )
-        else:
-            LOGGER.info(f"[{self._client}] session renewed")
-
         for ds, controller in self._dataset_controllers.items():
             if self.dataset_counter[ds.name] > 0:
                 try:
@@ -200,12 +189,6 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
                         LOGGER.warning(f"{message}: {type(e).__name__}: {e}")
                     else:
                         LOGGER.exception(message)
-                    # Not logged in means the login itself failed: don't insist
-                    if (
-                        isinstance(e, ideenergy.RequestFailedError)
-                        and self._client.is_logged
-                    ):
-                        await self._async_new_session()
                     continue
                 if updated_data[ds] is None:
                     LOGGER.info(
@@ -217,21 +200,26 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         data = self.data | {k: v for k, v in updated_data.items() if v is not None}
         return data
 
-    async def _async_new_session(self) -> None:
-        """Log in again after a rejected request.
+    async def async_renew_session(self, _now: datetime | None = None) -> None:
+        """Keep the session open. Runs every SESSION_RENEW_INTERVAL.
 
-        Once i-DE rejects a request (i.e. 403 on a meter reading) it rejects every
-        following one in that session.
+        A rejected data request (i.e. 403 on a meter reading) is not a reason to
+        log in again: ideenergy checks the session itself.
         """
         if not self.login.ready():
             return
 
         try:
-            await self.login.async_login(force=True)
+            await self.login.async_renew()
         except ConfigEntryAuthFailed:
-            raise
-        except Exception:
-            LOGGER.exception(f"[{self._client}] unable to log in again")
+            if self.config_entry:
+                self.config_entry.async_start_reauth(self.hass)
+        except Exception as e:  # noqa: BLE001
+            LOGGER.warning(
+                f"[{self._client}] unable to renew session: {type(e).__name__}: {e}"
+            )
+        else:
+            LOGGER.debug(f"[{self._client}] session renewed")
 
 
 class _DatasetController:
@@ -402,11 +390,12 @@ class _HistoricalDatasetController(_DatasetController):
 
             try:
                 return HistoricalState(
-                    state=pv.value / 1000,
+                    # Missing values are reported and discarded by the sensor
+                    state=None if pv.value is None else pv.value / 1000,
                     timestamp=dt_util.as_timestamp(dt),
                     attributes={"last_reset": last_reset},
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 LOGGER.error(f"[{self._client}] invalid PeriodValue '{pv!r}'")
                 return None
 

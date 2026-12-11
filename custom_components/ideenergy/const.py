@@ -28,3 +28,6 @@ CONFIG_ENTRY_VERSION = (
 DOMAIN = "ideenergy"
 LOCAL_TZ = ZoneInfo("Europe/Madrid")
 UPDATE_INTERVAL = timedelta(seconds=180)
+# An idle i-DE session lives 12 to 15 minutes (docs/api.md in ideenergy): renew
+# it well before that, so that it stays open and no new login is needed
+SESSION_RENEW_INTERVAL = timedelta(seconds=600)

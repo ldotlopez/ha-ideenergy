@@ -30,9 +30,10 @@ from homeassistant.exceptions import (
 )
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.loader import async_get_loaded_integration
 
-from .const import CONF_CONTRACT, DOMAIN, UPDATE_INTERVAL
+from .const import CONF_CONTRACT, DOMAIN, SESSION_RENEW_INTERVAL, UPDATE_INTERVAL
 from .coordinator import IDeEnergyDataCoordinator
 from .data import IntegrationIDeEnergyConfigEntry, IntegrationIDeEnergyRunTimeData
 from .store import IDeEnergyConfigEntryState
@@ -93,6 +94,14 @@ async def async_setup_entry(
 
     device_info = get_i_de_energy_device_info(contract_details)
 
+    # Keep the session open between updates: logging in less often makes a
+    # two-factor authentication request less likely
+    entry.async_on_unload(
+        async_track_time_interval(
+            hass, coordinator.async_renew_session, SESSION_RENEW_INTERVAL
+        )
+    )
+
     await coordinator.async_config_entry_first_refresh()
     if not coordinator.last_update_success:
         raise ConfigEntryNotReady
@@ -148,6 +157,9 @@ def get_i_de_energy_api(hass: HomeAssistant, entry: ConfigEntry):
         username=entry.data[CONF_USERNAME],
         password=entry.data[CONF_PASSWORD],
         contract=entry.data[CONF_CONTRACT],
+        # Logins go through the integration (IDeEnergyLogin): it spaces out
+        # retries and asks the user to authenticate when needed
+        session_auto_refresh=False,
     )
 
 
