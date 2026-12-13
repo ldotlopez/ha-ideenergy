@@ -1,5 +1,6 @@
 """Tests for refresh throttling, data conversion and dataset handling."""
 
+import asyncio
 import contextlib
 import logging
 from datetime import datetime, timedelta
@@ -470,3 +471,127 @@ async def test_rejected_login_is_not_repeated(
 
     client.renew_session.assert_awaited_once()
     client.get_historical_consumption.assert_not_awaited()
+
+
+async def test_force_skips_the_waits(client: MagicMock, state: SimpleNamespace) -> None:
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+    await controller.get_data()
+
+    # Wait after a success
+    assert await controller.get_data() is None
+    assert await controller.get_data(force=True) is not None
+
+    # Wait after a failure
+    client.get_measure.side_effect = ideenergy.ClientError
+    with pytest.raises(ideenergy.ClientError):
+        await controller.get_data(force=True)
+    client.get_measure.side_effect = None
+    assert await controller.get_data() is None
+    assert await controller.get_data(force=True) is not None
+
+    assert client.get_measure.await_count == 4
+
+
+async def test_force_still_needs_a_possible_login(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.is_logged = False
+    client.renew_session.side_effect = ideenergy.RequestFailedError(
+        MagicMock(status=403)
+    )
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.HISTORICAL_CONSUMPTION.name] = 1
+    await coordinator._async_update_data()
+
+    result = await coordinator.async_update_dataset_data(
+        DataSet.HISTORICAL_CONSUMPTION, force=True
+    )
+
+    assert result is None
+    client.renew_session.assert_awaited_once()
+    client.get_historical_consumption.assert_not_awaited()
+
+
+async def test_ignored_failure_is_not_recorded(
+    client: MagicMock, state: SimpleNamespace
+) -> None:
+    client.get_measure.side_effect = ideenergy.ClientError
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    with pytest.raises(ideenergy.ClientError):
+        await controller.get_data(ignore_failure=True)
+
+    assert "direct_reading_last_attempt" not in state.data
+    assert "direct_reading_failures" not in state.data
+    # The scheduled fetch is not delayed
+    with pytest.raises(ideenergy.ClientError):
+        await controller.get_data()
+    assert client.get_measure.await_count == 2
+
+
+async def test_ignored_failure_still_records_a_success(
+    client: MagicMock, state: SimpleNamespace
+) -> None:
+    state.data["direct_reading_failures"] = 2
+    controller = _DirectReadingDatasetController(
+        client=client, config_entry_state=state
+    )
+
+    await controller.get_data(force=True, ignore_failure=True)
+
+    assert "direct_reading_last_success" in state.data
+    assert state.data["direct_reading_failures"] == 0
+    assert await controller.get_data() is None
+
+
+async def test_dataset_data_is_stored_only_when_fetched(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+
+    fetched = await coordinator.async_update_dataset_data(DataSet.DIRECT_READING)
+    skipped = await coordinator.async_update_dataset_data(DataSet.DIRECT_READING)
+
+    assert fetched == {"measure_accumulated": 1234, "measure_instant": 250.0}
+    assert skipped is None
+    assert coordinator.data[DataSet.DIRECT_READING] == fetched
+    assert coordinator.data[DataSet.HISTORICAL_CONSUMPTION] is None
+
+
+async def test_scheduled_fetch_waiting_for_a_forced_one_skips_it(
+    hass: HomeAssistant, client: MagicMock, state: SimpleNamespace
+) -> None:
+    release = asyncio.Event()
+    measure = client.get_measure.return_value
+
+    async def slow_measure():
+        await release.wait()
+        return measure
+
+    client.get_measure.side_effect = slow_measure
+    coordinator = IDeEnergyDataCoordinator(
+        hass=hass, client=client, config_entry_state=state
+    )
+    coordinator.dataset_counter[DataSet.DIRECT_READING.name] = 1
+
+    forced = asyncio.create_task(
+        coordinator.async_update_dataset_data(
+            DataSet.DIRECT_READING, force=True, ignore_failure=True
+        )
+    )
+    await asyncio.sleep(0)
+    scheduled = asyncio.create_task(coordinator._async_update_data())
+    await asyncio.sleep(0)
+    release.set()
+
+    assert await forced is not None
+    await scheduled
+    client.get_measure.assert_awaited_once()

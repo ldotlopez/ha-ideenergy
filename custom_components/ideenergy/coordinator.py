@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import enum
 from datetime import datetime, timedelta
@@ -56,10 +57,24 @@ class IDeEnergyCoordinatorDataSet(enum.Enum):
 
 
 ##
+# Data returned by each dataset. Change a dataset's type here; a new dataset
+# adds its own alias and joins DatasetData.
+type DirectReadingData = dict[str, int | float]
+type HistoricalConsumptionData = list[HistoricalState]
+type HistoricalGenerationData = list[HistoricalState]
+type PowerDemandPeaksData = list[HistoricalState]
+
+type DatasetData = (
+    DirectReadingData
+    | HistoricalConsumptionData
+    | HistoricalGenerationData
+    | PowerDemandPeaksData
+)
+
+##
 # IDeEnergyDataCoordinatorData: data stored inside the coordinator
 type IDeEnergyDataCoordinatorData = dict[
-    IDeEnergyCoordinatorDataSet,
-    dict[str, int | float] | list[HistoricalState] | None,
+    IDeEnergyCoordinatorDataSet, DatasetData | None
 ]
 
 
@@ -93,6 +108,8 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         self.data = {k: None for k in IDeEnergyCoordinatorDataSet}
 
         self._client = client
+        # Serialises the dataset fetches: see async_update_dataset_data
+        self._fetch_lock = asyncio.Lock()
         self._dataset_controllers = {
             IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION: _HistoricalConsumptionDatasetController(
                 client=client,
@@ -171,33 +188,60 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
         dsstr = ", ".join(active_datasets)
         LOGGER.debug(f"[{self._client}] datasets enabled: {dsstr}")
 
-        updated_data = {}
+        for ds in self._dataset_controllers:
+            if self.dataset_counter[ds.name] == 0:
+                continue
 
-        for ds, controller in self._dataset_controllers.items():
-            if self.dataset_counter[ds.name] > 0:
-                try:
-                    updated_data[ds] = await controller.get_data()
-                except ConfigEntryAuthFailed:
-                    # Stops the updates and asks the user to authenticate
-                    raise
-                # Any error: letting it out would discard the datasets already
-                # fetched, which are not requested again for hours
-                except Exception as e:
-                    message = f"[{self._client}] error updating dataset '{ds.name}'"
-                    if ds is IDeEnergyCoordinatorDataSet.DIRECT_READING:
-                        # The meter is read remotely and often fails
-                        LOGGER.warning(f"{message}: {type(e).__name__}: {e}")
-                    else:
-                        LOGGER.exception(message)
-                    continue
-                if updated_data[ds] is None:
-                    LOGGER.info(
-                        f"[{self._client}] {ds.name}: dataset was not refreshed"
-                    )
+            try:
+                await self.async_update_dataset_data(ds)
+            except ConfigEntryAuthFailed:
+                # Stops the updates and asks the user to authenticate
+                raise
+            # Any error: letting it out would discard the datasets already
+            # fetched, which are not requested again for hours
+            except Exception as e:
+                message = f"[{self._client}] error updating dataset '{ds.name}'"
+                if ds is IDeEnergyCoordinatorDataSet.DIRECT_READING:
+                    # The meter is read remotely and often fails
+                    LOGGER.warning(f"{message}: {type(e).__name__}: {e}")
                 else:
-                    LOGGER.info(f"[{self._client}] {ds.name}: dataset updated")
+                    LOGGER.exception(message)
 
-        data = self.data | {k: v for k, v in updated_data.items() if v is not None}
+        return self.data
+
+    async def async_update_dataset_data(
+        self,
+        dataset: IDeEnergyCoordinatorDataSet,
+        *,
+        force: bool = False,
+        ignore_failure: bool = False,
+    ) -> DatasetData | None:
+        """Fetch one dataset and store it in the coordinator data.
+
+        Returns the fetched data, or None if the dataset was not refreshed
+        (not due yet, or login not possible). Errors are let out.
+
+        Listeners are not notified: inside a refresh the coordinator does it
+        at the end; other callers must call async_update_listeners().
+        """
+        controller = self._dataset_controllers[dataset]
+
+        # Every dataset fetch, scheduled or forced by an action, goes through
+        # here: the lock keeps them from overlapping (a meter reading takes a
+        # minute or more). The keepalive and the setup requests do not take it.
+        # get_data runs inside it on purpose: a scheduled fetch that waited for
+        # a forced one checks the timestamps again and skips the dataset just
+        # fetched.
+        async with self._fetch_lock:
+            data = await controller.get_data(force=force, ignore_failure=ignore_failure)
+
+        if data is None:
+            LOGGER.info(f"[{self._client}] {dataset.name}: dataset was not refreshed")
+        else:
+            # New dict, never mutate the coordinator data
+            self.data = self.data | {dataset: data}
+            LOGGER.info(f"[{self._client}] {dataset.name}: dataset updated")
+
         return data
 
     async def async_renew_session(self, _now: datetime | None = None) -> None:
@@ -222,7 +266,7 @@ class IDeEnergyDataCoordinator(DataUpdateCoordinator[IDeEnergyDataCoordinatorDat
             LOGGER.debug(f"[{self._client}] session renewed")
 
 
-class _DatasetController:
+class _DatasetController[T: DatasetData]:
     DATASET: IDeEnergyCoordinatorDataSet
     LAST_SUCCESS_STATE_KEY: str
     LAST_ATTEMPT_STATE_KEY: str
@@ -241,24 +285,44 @@ class _DatasetController:
         self._config_entry_state = config_entry_state
         self._login = login
 
-    async def get_data(self) -> dict[str, int | float] | list[HistoricalState] | None:
-        if self._state_is_too_recent_with_debug(
-            key=self.LAST_SUCCESS_STATE_KEY,
-            max_age=self.LAST_SUCCESS_MAX_AGE,
-            label=f"{self.DATASET.name} success check",
-        ):
-            return None
+    async def get_data(
+        self, *, force: bool = False, ignore_failure: bool = False
+    ) -> T | None:
+        """Fetch the dataset if it is due.
 
-        if self._state_is_too_recent_with_debug(
-            key=self.LAST_ATTEMPT_STATE_KEY,
-            max_age=(
-                self.LAST_SUCCESS_MAX_AGE
-                if self._failures >= MAX_ATTEMPTS
-                else self.LAST_ATTEMPT_MAX_AGE
-            ),
-            label=f"{self.DATASET.name} attempt check",
-        ):
-            return None
+        force: skip the waits after a success or a failure (login is still
+            required).
+        ignore_failure: a failure is neither recorded as an attempt nor counted,
+            so it does not delay the scheduled fetches. A success is recorded.
+        """
+        # Two checks because there are two timestamps, written in different
+        # cases by _track_state_timestamps: a success writes only the success
+        # key, a failure only the attempt key. Neither one alone covers both
+        # waits.
+        if not force:
+            # Wait after a success: the data is fresh, do not ask i-DE again
+            # until it is due (6 h for the meter, 12 h for historical data)
+            if self._state_is_too_recent_with_debug(
+                key=self.LAST_SUCCESS_STATE_KEY,
+                max_age=self.LAST_SUCCESS_MAX_AGE,
+                label=f"{self.DATASET.name} success check",
+            ):
+                return None
+
+            # Wait after a failure: a short one to retry soon, or, after
+            # MAX_ATTEMPTS failures in a row, a long cooldown so a failing
+            # dataset (usually the meter) does not hammer i-DE and get the
+            # account blocked
+            if self._state_is_too_recent_with_debug(
+                key=self.LAST_ATTEMPT_STATE_KEY,
+                max_age=(
+                    self.LAST_SUCCESS_MAX_AGE
+                    if self._failures >= MAX_ATTEMPTS
+                    else self.LAST_ATTEMPT_MAX_AGE
+                ),
+                label=f"{self.DATASET.name} attempt check",
+            ):
+                return None
 
         if self._login and not self._client.is_logged and not self._login.ready():
             return None
@@ -266,12 +330,13 @@ class _DatasetController:
         async with self._track_state_timestamps(
             success_key=self.LAST_SUCCESS_STATE_KEY,
             attempt_key=self.LAST_ATTEMPT_STATE_KEY,
+            ignore_failure=ignore_failure,
         ):
             if self._login:
                 await self._login.async_login()
             return await self._async_fetch_data()
 
-    async def _async_fetch_data(self) -> dict[str, int | float] | list[HistoricalState]:
+    async def _async_fetch_data(self) -> T:
         raise NotImplementedError
 
     async def _async_save_state_timestamp(
@@ -294,11 +359,15 @@ class _DatasetController:
             return 0
 
     @contextlib.asynccontextmanager
-    async def _track_state_timestamps(self, *, success_key: str, attempt_key: str):
+    async def _track_state_timestamps(
+        self, *, success_key: str, attempt_key: str, ignore_failure: bool
+    ):
         """Context manager to track state timestamps on success/failure."""
         try:
             yield
         except Exception:
+            if ignore_failure:
+                raise
             # Failing again after the cooldown starts a new round
             failures = self._failures % MAX_ATTEMPTS + 1
             self._config_entry_state.data[self.FAILURES_STATE_KEY] = failures
@@ -355,7 +424,7 @@ class _DatasetController:
         return is_too_recent
 
 
-class _DirectReadingDatasetController(_DatasetController):
+class _DirectReadingDatasetController(_DatasetController[DirectReadingData]):
     DATASET = IDeEnergyCoordinatorDataSet.DIRECT_READING
     LAST_SUCCESS_STATE_KEY = "direct_reading_last_success"
     LAST_ATTEMPT_STATE_KEY = "direct_reading_last_attempt"
@@ -363,7 +432,7 @@ class _DirectReadingDatasetController(_DatasetController):
     LAST_SUCCESS_MAX_AGE = timedelta(hours=6)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 
-    async def _async_fetch_data(self) -> dict[str, int | float]:
+    async def _async_fetch_data(self) -> DirectReadingData:
         data = await self._client.get_measure()
 
         return {
@@ -372,10 +441,16 @@ class _DirectReadingDatasetController(_DatasetController):
         }
 
 
-class _HistoricalDatasetController(_DatasetController):
+# Consumption and generation share the fetch code below; both aliases are the
+# same list[HistoricalState]
+class _HistoricalDatasetController(
+    _DatasetController[HistoricalConsumptionData | HistoricalGenerationData]
+):
     HISTORICAL_PERIOD_LENGTH = timedelta(days=7)
 
-    async def _async_fetch_data(self) -> list[HistoricalState]:
+    async def _async_fetch_data(
+        self,
+    ) -> HistoricalConsumptionData | HistoricalGenerationData:
         # ideenergy >= 3.0 requires timezone-aware datetimes
         end = dt_util.now()
         start = end - self.HISTORICAL_PERIOD_LENGTH
@@ -430,7 +505,7 @@ class _HistoricalGenerationDatasetController(_HistoricalDatasetController):
         return await self._client.get_historical_generation(start=start, end=end)
 
 
-class _PowerDemandPeaksDatasetController(_DatasetController):
+class _PowerDemandPeaksDatasetController(_DatasetController[PowerDemandPeaksData]):
     DATASET = IDeEnergyCoordinatorDataSet.POWER_DEMAND_PEAKS
     LAST_SUCCESS_STATE_KEY = "power_demand_peaks_last_success"
     LAST_ATTEMPT_STATE_KEY = "power_demand_peaks_last_attempt"
@@ -438,7 +513,7 @@ class _PowerDemandPeaksDatasetController(_DatasetController):
     LAST_SUCCESS_MAX_AGE = timedelta(hours=12)
     LAST_ATTEMPT_MAX_AGE = timedelta(minutes=5)
 
-    async def _async_fetch_data(self) -> list[HistoricalState]:
+    async def _async_fetch_data(self) -> PowerDemandPeaksData:
         def historical_power_demand_as_historical_state(
             dai: ideenergy.DemandAtInstant,
         ) -> HistoricalState | None:
