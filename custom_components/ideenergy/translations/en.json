@@ -60,5 +60,48 @@
       "title": "Unable to log in to i-DE",
       "description": "The last attempts to log in failed. It is usually a temporary problem of the i-DE service or of the network, and the integration keeps trying."
     }
+  },
+  "services": {
+    "fetch_dataset": {
+      "name": "Fetch dataset",
+      "description": "Fetches now what the schedule would fetch and returns it. Sensors are updated as with a scheduled fetch, and a failed call does not delay the scheduled fetches. Warning: the meter reading (direct_reading) takes about a minute and often fails (an immediate HTTP 403 is common). Calling it repeatedly can get your i-DE account blocked.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Contract",
+          "description": "The i-DE contract to fetch the data of."
+        },
+        "dataset": {
+          "name": "Dataset",
+          "description": "The data to fetch."
+        }
+      }
+    }
+  },
+  "selector": {
+    "dataset": {
+      "options": {
+        "direct_reading": "Meter reading (slow, may get the account blocked)",
+        "historical_consumption": "Historical consumption",
+        "historical_generation": "Historical generation",
+        "power_demand_peaks": "Power demand peaks"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "Config entry \"{entry_id}\" not found."
+    },
+    "entry_not_loaded": {
+      "message": "Config entry \"{title}\" is not loaded."
+    },
+    "auth_failed": {
+      "message": "i-DE rejected the credentials, authenticate again: {error}"
+    },
+    "fetch_failed": {
+      "message": "Unable to fetch {dataset}: {error}"
+    },
+    "login_not_possible": {
+      "message": "Unable to fetch {dataset}: it is not possible to log in to i-DE now."
+    }
   }
 }

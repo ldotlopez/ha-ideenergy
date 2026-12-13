@@ -84,6 +84,56 @@ A través de custom_components o [HACS](https://hacs.xyz/)
 
 5. Sigue los pasos del asistente: Proporciona tus credenciales de acceso para el área de cliente de "i-DE", después elige el contrato qu deseas monitorizar. Si necesitas añadir más contratos repite los pasos anteriores para cada uno de ellos.
 
+## Acciones
+
+### `ideenergy.fetch_dataset`
+
+Obtiene ahora lo que obtendría la programación, y lo devuelve. Los sensores se actualizan igual que con una obtención programada, y una llamada fallida no retrasa las obtenciones programadas.
+
+Campos: `config_entry_id` (el contrato) y `dataset`: `direct_reading`, `historical_consumption`, `historical_generation` o `power_demand_peaks`.
+
+> **Advertencia:** la lectura del contador (`direct_reading`) tarda alrededor de un minuto y falla a menudo (es habitual un HTTP 403 inmediato). Llamarla repetidamente puede provocar el bloqueo de tu cuenta de i-DE.
+
+Respuestas (las fechas son ISO 8601 en la zona horaria local):
+
+```yaml
+# direct_reading
+accumulated_energy: 1234   # kWh
+instant_power: 250.0       # unidad aún sin verificar, ver ldotlopez/ideenergy#89
+
+# historical_consumption / historical_generation
+periods:
+  - start: "2026-06-01T00:00:00+02:00"
+    end: "2026-06-01T01:00:00+02:00"
+    value: 1.5             # kWh, null si i-DE no tiene valor
+
+# power_demand_peaks
+peaks:
+  - at: "2026-06-01T00:00:00+02:00"
+    value: 3.3             # kW
+```
+
+Ejemplo: un sensor de plantilla con la potencia instantánea. **Úsalo bajo tu propia responsabilidad: consultar el contador así puede provocar el bloqueo de tu cuenta de i-DE.** La unidad de `instant_power` aún no está verificada ([ldotlopez/ideenergy#89](https://github.com/ldotlopez/ideenergy/issues/89)), así que no se indica `unit_of_measurement`.
+
+Para obtener el id de la entrada de configuración, elige el contrato en el editor de la acción (Herramientas para desarrolladores > Acciones) y cambia al modo YAML: ahí aparece el id.
+
+```yaml
+template:
+  - triggers:
+      - trigger: time_pattern
+        hours: "/1"
+    actions:
+      - action: ideenergy.fetch_dataset
+        data:
+          config_entry_id: TU_CONFIG_ENTRY_ID
+          dataset: direct_reading
+        response_variable: reading
+    sensor:
+      - name: Potencia instantánea
+        state: "{{ reading.instant_power }}"
+        # unit_of_measurement: indícala cuando la unidad esté verificada
+```
+
 ## Capturas
 
 *Sensor de energía acumulada*
