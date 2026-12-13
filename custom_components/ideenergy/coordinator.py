@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import enum
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from logging import getLogger
 
@@ -42,8 +43,6 @@ LOGGER = getLogger(__name__)
 MAX_ATTEMPTS = 3
 
 # Keys of the DIRECT_READING dataset
-MEASURE_ACCUMULATED_KEY = "measure_accumulated"
-MEASURE_INSTANT_KEY = "measure_instant"
 
 
 ##
@@ -59,7 +58,16 @@ class IDeEnergyCoordinatorDataSet(enum.Enum):
 ##
 # Data returned by each dataset. Change a dataset's type here; a new dataset
 # adds its own alias and joins DatasetData.
-type DirectReadingData = dict[str, int | float]
+
+
+@dataclass(frozen=True, slots=True)
+class DirectReadingData:
+    """A meter reading."""
+
+    accumulated_energy: int  # Total energy consumed, kWh
+    instant_power: float  # Power demanded at that moment (unit: ideenergy#89)
+
+
 type HistoricalConsumptionData = list[HistoricalState]
 type HistoricalGenerationData = list[HistoricalState]
 type PowerDemandPeaksData = list[HistoricalState]
@@ -435,10 +443,9 @@ class _DirectReadingDatasetController(_DatasetController[DirectReadingData]):
     async def _async_fetch_data(self) -> DirectReadingData:
         data = await self._client.get_measure()
 
-        return {
-            MEASURE_ACCUMULATED_KEY: data.accumulate,
-            MEASURE_INSTANT_KEY: data.instant,
-        }
+        return DirectReadingData(
+            accumulated_energy=data.accumulate, instant_power=data.instant
+        )
 
 
 # Consumption and generation share the fetch code below; both aliases are the

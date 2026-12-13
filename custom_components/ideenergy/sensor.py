@@ -39,7 +39,6 @@ from homeassistant.util import slugify
 from homeassistant_historical_sensor import HistoricalSensor, HistoricalState
 
 from .coordinator import (
-    MEASURE_ACCUMULATED_KEY,
     IDeEnergyCoordinatorDataSet,
     IDeEnergyDataCoordinator,
 )
@@ -261,8 +260,8 @@ class AccumulatedConsumption(RestoreSensor, CoordinatorEntity, SensorEntity):
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
         reading = self.coordinator.data.get(IDeEnergyCoordinatorDataSet.DIRECT_READING)
-        if reading and MEASURE_ACCUMULATED_KEY in reading:
-            self._attr_native_value = reading[MEASURE_ACCUMULATED_KEY]
+        if reading:
+            self._attr_native_value = reading.accumulated_energy
             self.async_write_ha_state()
 
     # ==

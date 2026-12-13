@@ -19,8 +19,7 @@ from pytest_homeassistant.components.recorder.common import async_wait_recording
 
 from custom_components.ideenergy.const import DOMAIN
 from custom_components.ideenergy.coordinator import (
-    MEASURE_ACCUMULATED_KEY,
-    MEASURE_INSTANT_KEY,
+    DirectReadingData,
     IDeEnergyCoordinatorDataSet,
 )
 from custom_components.ideenergy.services import serialize_dataset
@@ -198,7 +197,7 @@ async def test_invalid_dataset(
 
 
 def test_serialize_direct_reading() -> None:
-    data = {MEASURE_ACCUMULATED_KEY: 10, MEASURE_INSTANT_KEY: 1.5}
+    data = DirectReadingData(accumulated_energy=10, instant_power=1.5)
     assert serialize_dataset(IDeEnergyCoordinatorDataSet.DIRECT_READING, data) == {
         "accumulated_energy": 10,
         "instant_power": 1.5,

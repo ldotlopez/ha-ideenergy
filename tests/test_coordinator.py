@@ -16,6 +16,9 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.ideenergy.const import LOCAL_TZ
 from custom_components.ideenergy.coordinator import (
+    DirectReadingData,
+)
+from custom_components.ideenergy.coordinator import (
     IDeEnergyCoordinatorDataSet as DataSet,
 )
 from custom_components.ideenergy.coordinator import (
@@ -74,10 +77,9 @@ async def test_success_throttles_until_max_age(
         client=client, config_entry_state=state
     )
 
-    assert await controller.get_data() == {
-        "measure_accumulated": 1234,
-        "measure_instant": 250.0,
-    }
+    assert await controller.get_data() == DirectReadingData(
+        accumulated_energy=1234, instant_power=250.0
+    )
     assert "direct_reading_last_success" in state.data
     state.async_save.assert_awaited()
 
@@ -169,7 +171,7 @@ async def test_only_active_datasets_are_fetched(
 
     result = await coordinator._async_update_data()
 
-    assert result[DataSet.DIRECT_READING]["measure_accumulated"] == 1234
+    assert result[DataSet.DIRECT_READING].accumulated_energy == 1234
     assert result[DataSet.HISTORICAL_CONSUMPTION] is None
     client.get_historical_consumption.assert_not_awaited()
     client.get_historical_generation.assert_not_awaited()
@@ -560,7 +562,7 @@ async def test_dataset_data_is_stored_only_when_fetched(
     fetched = await coordinator.async_update_dataset_data(DataSet.DIRECT_READING)
     skipped = await coordinator.async_update_dataset_data(DataSet.DIRECT_READING)
 
-    assert fetched == {"measure_accumulated": 1234, "measure_instant": 250.0}
+    assert fetched == DirectReadingData(accumulated_energy=1234, instant_power=250.0)
     assert skipped is None
     assert coordinator.data[DataSet.DIRECT_READING] == fetched
     assert coordinator.data[DataSet.HISTORICAL_CONSUMPTION] is None

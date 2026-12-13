@@ -35,8 +35,6 @@ from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
 from .coordinator import (
-    MEASURE_ACCUMULATED_KEY,
-    MEASURE_INSTANT_KEY,
     DatasetData,
     IDeEnergyCoordinatorDataSet,
 )
@@ -75,8 +73,8 @@ def serialize_dataset(
     match dataset:
         case IDeEnergyCoordinatorDataSet.DIRECT_READING:
             return {
-                "accumulated_energy": data[MEASURE_ACCUMULATED_KEY],  # type: ignore[call-overload]
-                "instant_power": data[MEASURE_INSTANT_KEY],  # type: ignore[call-overload]
+                "accumulated_energy": data.accumulated_energy,  # type: ignore[union-attr]
+                "instant_power": data.instant_power,  # type: ignore[union-attr]
             }
         case (
             IDeEnergyCoordinatorDataSet.HISTORICAL_CONSUMPTION
