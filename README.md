@@ -67,6 +67,56 @@ Repeat the configuration flow if you want to add more contracts.
 
 Historical sensors write Home Assistant statistics rather than a live state. That is expected. Use the History and Energy views to inspect their data.
 
+## Actions
+
+### `ideenergy.fetch_dataset`
+
+Fetches now what the schedule would fetch, and returns it. Sensors are updated as with a scheduled fetch, and a failed call does not delay the scheduled fetches.
+
+Fields: `config_entry_id` (the contract) and `dataset`: `direct_reading`, `historical_consumption`, `historical_generation` or `power_demand_peaks`.
+
+> **Warning:** the meter reading (`direct_reading`) takes about a minute and often fails (an immediate HTTP 403 is common). Calling it repeatedly can get your i-DE account blocked.
+
+Responses (dates are ISO 8601 in the local time zone):
+
+```yaml
+# direct_reading
+accumulated_energy: 1234   # kWh
+instant_power: 250.0       # unit not verified yet, see ldotlopez/ideenergy#89
+
+# historical_consumption / historical_generation
+periods:
+  - start: "2026-06-01T00:00:00+02:00"
+    end: "2026-06-01T01:00:00+02:00"
+    value: 1.5             # kWh, null if i-DE has no value
+
+# power_demand_peaks
+peaks:
+  - at: "2026-06-01T00:00:00+02:00"
+    value: 3.3             # kW
+```
+
+Example: a template sensor with the instant power demand. **Use it at your own risk: polling the meter this way may get your i-DE account blocked.** The unit of `instant_power` is not verified yet ([ldotlopez/ideenergy#89](https://github.com/ldotlopez/ideenergy/issues/89)), so no `unit_of_measurement` is set.
+
+To get the config entry id, pick the contract in the action editor (Developer tools > Actions) and switch to YAML mode: it shows the id.
+
+```yaml
+template:
+  - triggers:
+      - trigger: time_pattern
+        hours: "/1"
+    actions:
+      - action: ideenergy.fetch_dataset
+        data:
+          config_entry_id: YOUR_CONFIG_ENTRY_ID
+          dataset: direct_reading
+        response_variable: reading
+    sensor:
+      - name: Instant power demand
+        state: "{{ reading.instant_power }}"
+        # unit_of_measurement: set it once the unit is verified
+```
+
 ## Screenshots
 
 **Accumulated energy sensor**

@@ -1,0 +1,17 @@
+fetch_dataset:
+  fields:
+    config_entry_id:
+      required: true
+      selector:
+        config_entry:
+          integration: ideenergy
+    dataset:
+      required: true
+      selector:
+        select:
+          translation_key: dataset
+          options:
+            - direct_reading
+            - historical_consumption
+            - historical_generation
+            - power_demand_peaks

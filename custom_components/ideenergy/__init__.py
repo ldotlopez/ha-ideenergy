@@ -28,9 +28,11 @@ from homeassistant.exceptions import (
     ConfigEntryError,
     ConfigEntryNotReady,
 )
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_loaded_integration
 
 from .const import (
@@ -42,17 +44,26 @@ from .const import (
 )
 from .coordinator import IDeEnergyDataCoordinator
 from .data import IntegrationIDeEnergyConfigEntry, IntegrationIDeEnergyRunTimeData
+from .services import async_setup_services
 from .store import IDeEnergyConfigEntryState
 
 PLATFORMS: list[str] = ["sensor"]
 
 LOGGER = logging.getLogger(__name__)
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 
 def setup_domain_data(hass: HomeAssistant) -> None:
     """Set up shared data for all config entries."""
     if DOMAIN not in hass.data:
         hass.data[DOMAIN] = {}
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up the actions of the integration."""
+    async_setup_services(hass)
+    return True
 
 
 async def async_setup_entry(
