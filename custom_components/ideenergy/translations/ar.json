@@ -1,0 +1,107 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "الجهاز مُعدّ بالفعل",
+      "contract_not_found": "لا يحتوي هذا الحساب على عقد لرمز CUPS الخاص بهذا الإدخال."
+    },
+    "error": {
+      "cannot_connect": "تعذّر الاتصال",
+      "invalid_auth": "المصادقة غير صالحة",
+      "unknown": "خطأ غير متوقع",
+      "two_factor_required": "تطلب i-DE تجديد صلاحية الوصول لهذا الحساب لكنها لا توفّر رمز SMS لذلك. سجّل الدخول إلى موقع i-DE ثم حاول مرة أخرى.",
+      "invalid_code": "رفضت i-DE الرمز. المحاولات المتبقية: {attempts}.",
+      "invalid_code_no_attempts": "رفضت i-DE الرمز وقد تكون حظرت المحاولات الإضافية. اطلب رمزًا جديدًا، أو انتظر وحاول مرة أخرى لاحقًا.",
+      "invalid_code_format": "يجب أن يتكوّن الرمز من 6 أرقام."
+    },
+    "step": {
+      "user": {
+        "data": {
+          "name": "الاسم",
+          "password": "كلمة المرور",
+          "username": "اسم المستخدم"
+        }
+      },
+      "contract": {
+        "data": {
+          "contract": "العقد"
+        }
+      },
+      "reauth_confirm": {
+        "title": "أعد المصادقة",
+        "description": "لم تعد i-DE تقبل جلسة هذا التكامل.",
+        "data": {
+          "username": "اسم المستخدم",
+          "password": "كلمة المرور"
+        }
+      },
+      "reconfigure": {
+        "title": "إعادة الإعداد",
+        "data": {
+          "username": "اسم المستخدم",
+          "password": "كلمة المرور"
+        }
+      },
+      "two_factor": {
+        "title": "المصادقة الثنائية",
+        "description": "تطلب i-DE رمزًا ترسله عبر SMS إلى {phone}. اضغط إرسال لإرساله."
+      },
+      "two_factor_code": {
+        "title": "أدخل رمز SMS",
+        "description": "أدخل الرمز المكوّن من 6 أرقام الذي أرسلته i-DE إلى {phone}. للحصول على رسالة SMS جديدة بدلًا من ذلك، فعّل «إرسال رمز جديد».",
+        "data": {
+          "code": "الرمز",
+          "resend": "إرسال رمز جديد"
+        }
+      }
+    }
+  },
+  "issues": {
+    "login_failing": {
+      "title": "تعذّر تسجيل الدخول إلى i-DE",
+      "description": "فشلت آخر محاولات تسجيل الدخول. تكون المشكلة عادةً مؤقتة في خدمة i-DE أو في الشبكة، ويواصل التكامل المحاولة."
+    }
+  },
+  "services": {
+    "fetch_dataset": {
+      "name": "جلب مجموعة البيانات",
+      "description": "يجلب الآن ما كان الجدول سيجلبه ويعيده. تُحدَّث المستشعرات كما في الجلب المجدول، ولا يؤخّر الاستدعاء الفاشل عمليات الجلب المجدولة. تحذير: قراءة العداد (direct_reading) تستغرق نحو دقيقة وتفشل كثيرًا (يتكرر ظهور HTTP 403 فورًا). قد يؤدي تكرار استدعائها إلى حظر حسابك في i-DE.",
+      "fields": {
+        "config_entry_id": {
+          "name": "العقد",
+          "description": "عقد i-DE الذي تُجلب بياناته."
+        },
+        "dataset": {
+          "name": "مجموعة البيانات",
+          "description": "البيانات المراد جلبها."
+        }
+      }
+    }
+  },
+  "selector": {
+    "dataset": {
+      "options": {
+        "direct_reading": "قراءة العداد (بطيئة، وقد تؤدي إلى حظر الحساب)",
+        "historical_consumption": "الاستهلاك التاريخي",
+        "historical_generation": "الإنتاج التاريخي",
+        "power_demand_peaks": "ذروات الطلب على الطاقة"
+      }
+    }
+  },
+  "exceptions": {
+    "entry_not_found": {
+      "message": "لم يتم العثور على إدخال الإعداد \"{entry_id}\"."
+    },
+    "entry_not_loaded": {
+      "message": "إدخال الإعداد \"{title}\" غير محمّل."
+    },
+    "auth_failed": {
+      "message": "رفضت i-DE بيانات الاعتماد، أعد المصادقة: {error}"
+    },
+    "fetch_failed": {
+      "message": "تعذّر جلب {dataset}: {error}"
+    },
+    "login_not_possible": {
+      "message": "تعذّر جلب {dataset}: لا يمكن تسجيل الدخول إلى i-DE الآن."
+    }
+  }
+}
