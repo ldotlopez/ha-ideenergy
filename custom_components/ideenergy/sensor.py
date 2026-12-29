@@ -21,7 +21,7 @@ from datetime import datetime
 from functools import cached_property
 from logging import getLogger
 from math import ceil
-from typing import ClassVar, cast
+from typing import Any, ClassVar, cast
 
 from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
 from homeassistant.components.sensor import (
@@ -76,9 +76,7 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
 
     @cached_property
     def unique_id(self) -> str:
-        cups = dict(self.device_info["identifiers"])["cups"]
-        name = self.I_DE_ENTITY_NAME
-        return slugify(f"{cups}-{name}", separator="-")
+        return _build_entity_unique_id(self.device_info, self.I_DE_ENTITY_NAME)
 
     # ==
     # Entity
@@ -133,7 +131,11 @@ class IDeEnergySensor(CoordinatorEntity, HistoricalSensor, SensorEntity):
 
     def get_statistic_metadata(self) -> StatisticMetaData:
         meta = super().get_statistic_metadata()
-        device_name = self.device_info.get("name") if self.device_info else None
+        device_name = (
+            _get_device_info_field(self.device_info, "name")
+            if self.device_info
+            else None
+        )
         meta["name"] = (
             f"{device_name} {self.I_DE_ENTITY_NAME}"
             if device_name
@@ -382,6 +384,13 @@ async def async_setup_entry(
     )
 
 
+def _get_device_info_field(device_info: DeviceInfo, field: str) -> Any:
+    # DeviceInfo is a TypedDict before Home Assistant 2026.11 and a dataclass since
+    if isinstance(device_info, dict):
+        return device_info.get(field)
+    return getattr(device_info, field)
+
+
 def _build_entity_unique_id(device_info: DeviceInfo, entity_unique_name: str) -> str:
-    cups = dict(device_info["identifiers"])["cups"]
+    cups = dict(_get_device_info_field(device_info, "identifiers"))["cups"]
     return slugify(f"{cups}-{entity_unique_name}", separator="-")
