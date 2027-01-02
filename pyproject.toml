@@ -1,6 +1,6 @@
 [project]
 name = "homeassistant-ideenergy"
-version = "2026.12.1b3"
+version = "2027.1.0"
 dependencies = [
     "importlib-metadata; python_version >= '3.14'",
 ]

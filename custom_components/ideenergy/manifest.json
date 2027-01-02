@@ -19,5 +19,5 @@
     "ideenergy==3.0.0",
     "homeassistant-historical-sensor==3.0.0"
   ],
-  "version": "2026.12.1b3"
+  "version": "2027.1.0"
 }
