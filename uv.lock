@@ -1240,7 +1240,7 @@ requires-dist = [{ name = "importlib-metadata", marker = "python_full_version >=
 dev = [
     { name = "homeassistant", specifier = ">=2026.12.1" },
     { name = "homeassistant-historical-sensor", specifier = "==3.0.0" },
-    { name = "ideenergy", specifier = "==3.0.0a3" },
+    { name = "ideenergy", specifier = "==3.0.0" },
     { name = "ipdb", specifier = ">=0.13.13" },
     { name = "ipython", specifier = ">=9.12.0" },
     { name = "pre-commit", specifier = ">=4.5.1" },
@@ -1325,16 +1325,14 @@ wheels = [
 
 [[package]]
 name = "ideenergy"
-version = "3.0.0a3"
+version = "3.0.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
-    { name = "importlib-metadata" },
-    { name = "python-dotenv" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/29/a8/2739ede1c8b65866f783893678a908fa8d7974c6fa28aab20f9384aa9fcc/ideenergy-3.0.0a3.tar.gz", hash = "sha256:8755f226ea0b55cd6c44c935590458d71338a12d425abfa430051c283440fa64", size = 59316, upload-time = "2026-12-11T17:35:08.392Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/0a/44/3d813cfaba1a6814429740214931c7f5b74531ee8be4c22f63914c8971b1/ideenergy-3.0.0.tar.gz", hash = "sha256:7bfb4ceecdbd68dd8793c89010b825b3b7740a6eba2825a080a1b387a86d1d02", size = 61287, upload-time = "2027-01-02T18:11:33.403Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/a3/f1a0c6e3352627c6aaae8271a7f58b9b0529e259bb6c3567168398acb493/ideenergy-3.0.0a3-py3-none-any.whl", hash = "sha256:da56438746eaaecfda9eb10d384df78b00fbbc4088d1292ef5c681f4bf02b09f", size = 52979, upload-time = "2026-12-11T17:35:07.232Z" },
+    { url = "https://files.pythonhosted.org/packages/60/bf/f5420ca261f748bcbbd3f27a610b9eef48e5d11afd3f141b9129ee577734/ideenergy-3.0.0-py3-none-any.whl", hash = "sha256:4187507353c69074626c54bbbfc310361e87301a02f707be4836a50f7d548c55", size = 53435, upload-time = "2027-01-02T18:11:32.132Z" },
 ]
 
 [[package]]
@@ -2441,15 +2439,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/f2/a7/fd55dee5ed8ba34c112bb3a166e75ff20a1176781bd32af3d412bd92e7d6/python_discovery-1.9.16.tar.gz", hash = "sha256:e47994a5ee081f7e59bd697f239a786720db74728989c6c5c42ffa17d145712f", size = 159863, upload-time = "2026-12-23T16:44:00.823Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/29/0c/9b71d2541077e8cab9735cd25f9aa47e9e5f3e663d0412335bfc6b29a649/python_discovery-1.9.16-py3-none-any.whl", hash = "sha256:9223903b3c5170eeeef83a545acdcb3ded286c1e6907a114b1d6d7d60b48156a", size = 101575, upload-time = "2026-12-23T16:43:59.319Z" },
-]
-
-[[package]]
-name = "python-dotenv"
-version = "1.2.5"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/82/6c/4ad2b1fd498588b670e69dede1e18e9e12674789105b7bf0e373abbd06f2/python_dotenv-1.2.5.tar.gz", hash = "sha256:1167a9181eac99aaee333b23145ef2c9c4f616bb079738aa7f4ccd2bbcaac245", size = 73214, upload-time = "2026-12-26T03:55:13.294Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/a4/fcf237989bf55cbec89815d0520bc804748ff216537b905b8bc1efa902b6/python_dotenv-1.2.5-py3-none-any.whl", hash = "sha256:073c49d7fb901a4825ab4a42bb8c4b18e1a13b7b920344888a6f40dc1f9ae300", size = 25450, upload-time = "2026-12-26T03:55:11.797Z" },
 ]
 
 [[package]]
