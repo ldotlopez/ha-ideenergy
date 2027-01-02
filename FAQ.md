@@ -38,6 +38,10 @@ i-DE rejected your credentials 3 times, or asked for two-factor authentication. 
 
 Network or i-DE service errors never ask for credentials. If logging in keeps failing for that reason, you will see a notice in Settings → Repairs.
 
+## Q. How often will I have to enter the SMS code?
+
+i-DE decides, and the integration can't avoid it. In our experience it asks again after about a week. Home Assistant will then ask you to re-authenticate, and no data is updated until you do.
+
 ## Q. How do I change my password or contract?
 
 Use "Reconfigure" in the integration's menu, in Settings → Devices & services. There is no need to remove it. The new contract must belong to the same CUPS, because sensors and statistics are tied to it.
