@@ -64,7 +64,7 @@ class IDeEnergyCoordinatorDataSet(enum.Enum):
 class DirectReadingData:
     """A meter reading."""
 
-    accumulated_energy: int  # Total energy consumed, kWh
+    accumulated_energy: float  # Total energy consumed, kWh
     instant_power: float  # Power demanded at that moment (unit: ideenergy#89)
 
 
